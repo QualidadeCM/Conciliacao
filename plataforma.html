@@ -8844,7 +8844,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
        Observação: o Sapiens exporta um OOXML "torto" (usa "\" nos nomes internos
        do zip), então lemos a planilha manualmente via JSZip.
        ==================================================================== */
-    function BuscarOPsPendentes({ onSelecionar, onNovaAvulsa }) {
+    function BuscarOPsPendentes({ onSelecionar, onNovaAvulsa, onFila }) {
       const toast = useToast();
       const { perfil } = usePerm();
       const inputRef = useRef();
@@ -8957,6 +8957,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                 <Button variant="outline" onClick={() => inputRef.current?.click()} disabled={carregando}>
                   {carregando ? (<><Icon name="loader" className="h-4 w-4 animate-spin" />Lendo…</>) : (<><Icon name="upload" className="h-4 w-4" />Importar planilha do Sapiens</>)}
                 </Button>
+                {onFila && <Button variant="outline" onClick={onFila}><Icon name="upload" className="h-4 w-4" />Analisar várias pastas</Button>}
                 <Button onClick={onNovaAvulsa}><Icon name="plus" className="h-4 w-4" />Nova análise avulsa</Button>
               </div>
             }
@@ -9022,6 +9023,383 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       );
     }
 
+    // Classifica um arquivo da pasta no slot correto (OP, RC, etiqueta externa,
+    // etiqueta de acessório, reprocesso, RNC, FORM). Usa nome + extensão e, quando
+    // ambíguo, o CONTEÚDO extraído (ex.: etiqueta de acessório tem "Acessório Exclusivo";
+    // OP tem "O.P./Estágio"; RC tem "Relação de Componentes").
+    async function classificarArquivo(file) {
+      const nome = (file.name || '').toLowerCase();
+      const ext = (nome.match(/\.[^.]+$/) || [''])[0];
+      if (ext === '.xlsx' || ext === '.csv') return { slot: 'rc' };
+      if (ext === '.docx') {
+        let txt = '';
+        try { txt = await extractTextFromFile(file); } catch (e) {}
+        if (/acess[óo]rio\s+exclusivo/i.test(txt)) return { slot: 'etiqueta_acessorio' };
+        return { slot: 'etiqueta_externa' };
+      }
+      if (ext === '.pdf') {
+        if (/reprocesso/i.test(nome)) return { slot: 'op_reprocesso' };
+        if (/\brnc\b/i.test(nome)) return { slot: 'rnc' };
+        if (/form.?gq.?0047/i.test(nome)) return { slot: 'form_gq_0047' };
+        if (/^rc[_\-\s]/i.test(nome) || /rela[çc][ãa]o.*componentes/i.test(nome)) return { slot: 'rc' };
+        if (/^op[_\-\s]/i.test(nome) || /ordem.*produ/i.test(nome)) return { slot: 'op' };
+        // Ambíguo pelo nome → desambigua pelo conteúdo
+        let txt = '';
+        try { txt = await extractTextFromFile(file); } catch (e) {}
+        if (/FORM-GQ-0047|CHECK-?LIST/i.test(txt)) return { slot: 'form_gq_0047' };
+        if (/rela[çc][ãa]o de componentes/i.test(txt)) return { slot: 'rc' };
+        if (/O\.?P\.?\s*:|Est[áa]gio\s*:|Ordem de Produ/i.test(txt)) return { slot: 'op' };
+        if (/n[ãa]o\s+conformidade|\bRNC\b/i.test(txt)) return { slot: 'rnc' };
+        return { slot: null };
+      }
+      return { slot: null };
+    }
+
+    // Versão "sem tela" do processarPasta (usada pela fila de várias pastas): recebe os
+    // arquivos de UMA pasta de OP e devolve os slots já com o texto extraído, no mesmo
+    // formato que executarAnaliseLocal espera. Mesmas regras da análise individual:
+    // regras de exceção da Ficha (ignorar subpasta) e escolha da etiqueta externa pelo modelo da OP.
+    async function montarSlotsDePasta(fileList) {
+      const files = Array.from(fileList || []).filter((f) => /\.(pdf|docx|xlsx|csv)$/i.test(f.name));
+      const ignorados = [];
+      const _norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+      // Regras de exceção: "Ignorar pasta: X" na Ficha do produto da OP.
+      try {
+        const opFile = files.find((f) => /(^|[_\-\s])op[_\-\s]/i.test(f.name) || /ordem.*produ/i.test(f.name));
+        let opTxtPre = '';
+        if (opFile) { try { opTxtPre = await extractTextFromFile(opFile); } catch (e) {} }
+        if (opTxtPre) {
+          const prods = await loadProdutosComFichas();
+          const ident = detectarProdutoNoTexto(opTxtPre, prods, parseOP(opTxtPre)?.derivacao);
+          const fid = ident?.produto?.ficha_id;
+          if (fid) {
+            const { data: frow } = await supabase.from('fichas_mestres').select('regras_negocio').eq('id', fid).single();
+            const regras = (frow?.regras_negocio || []).map((r) => typeof r === 'string' ? r : (r?.regra || ''));
+            const pastasIgnorar = [];
+            for (const r of regras) {
+              const m = String(r).match(/ignorar\s+(?:a\s+|as\s+)?pasta[s]?\s*[:\-"']?\s*(.+)/i);
+              if (m && m[1]) pastasIgnorar.push(_norm(m[1].replace(/["'.]+$/, '').trim()));
+            }
+            if (pastasIgnorar.length) {
+              const mantidos = [];
+              for (const f of files) {
+                const segs = _norm(f.webkitRelativePath || f.name).split('/').slice(0, -1);
+                const ignorar = pastasIgnorar.some((p) => p && segs.some((s) => s === p || s.includes(p)));
+                if (ignorar) ignorados.push(f.name); else mantidos.push(f);
+              }
+              files.length = 0; for (const f of mantidos) files.push(f);
+            }
+          }
+        }
+      } catch (e) { /* best-effort */ }
+
+      const slots = { op: null, rc: null, form_gq_0047: null, etiqueta_externa: null, etiqueta_acessorio: [], op_reprocesso: null, rnc: null };
+      const lerSlot = async (f) => {
+        try { return { file: f, text: await extractTextFromFile(f), status: 'done' }; }
+        catch (err) { return { file: f, text: '', status: 'error', error: err?.message || String(err) }; }
+      };
+      const externas = [];
+      let opText = '';
+      for (const f of files) {
+        const c = await classificarArquivo(f);
+        if (!c.slot) { ignorados.push(f.name); continue; }
+        if (c.slot === 'etiqueta_acessorio') { slots.etiqueta_acessorio.push(await lerSlot(f)); continue; }
+        if (c.slot === 'etiqueta_externa') { externas.push(f); continue; }
+        slots[c.slot] = await lerSlot(f);
+        if (c.slot === 'op') opText = slots.op.text || '';
+      }
+      if (externas.length === 1) {
+        slots.etiqueta_externa = await lerSlot(externas[0]);
+      } else if (externas.length > 1) {
+        const opModelo = _norm(parseOP(opText || '')?.modelo);
+        const parsed = [];
+        for (const f of externas) {
+          let txt = ''; try { txt = await extractTextFromFile(f); } catch (e) {}
+          parsed.push({ f, modelo: _norm(parseEtiqueta(txt || '')?.modelo), arquivo: _norm(f.name) });
+        }
+        const scoreCand = (x) => {
+          let s = 0;
+          if (opModelo && x.modelo) {
+            if (x.modelo === opModelo) s += 100;
+            else if (x.modelo.includes(opModelo)) s += 50;
+          }
+          if (opModelo && x.arquivo && x.arquivo.includes(opModelo)) s += 40;
+          s += (x.modelo ? x.modelo.length : 0);
+          return s;
+        };
+        let escolhida = null;
+        if (opModelo) {
+          const ranqueado = [...parsed].sort((a, b) => scoreCand(b) - scoreCand(a));
+          if (scoreCand(ranqueado[0]) > 0) escolhida = ranqueado[0];
+        }
+        if (!escolhida) escolhida = parsed[0];
+        slots.etiqueta_externa = await lerSlot(escolhida.f);
+        for (const x of parsed) if (x.f !== escolhida.f) ignorados.push(x.f.name);
+      }
+      return { slots, ignorados };
+    }
+
+    // ============== FILA DE ANÁLISE — VÁRIAS PASTAS (Etapa 1) ==============
+    // Usuária escolhe a pasta-mãe (uma subpasta por OP). A plataforma lê cada subpasta,
+    // mostra a conferência (OP/série, documentos, Ficha, duplicidade) e roda "Analisar lote"
+    // uma a uma, pelo MESMO caminho da análise individual (executarAnaliseLocal).
+    function AnaliseEmFilaPage({ onVoltar }) {
+      const toast = useToast();
+      const { perfil: usuarioAtual } = usePerm();
+      const inputRef = useRef(null);
+      const paradoRef = useRef(false);
+      const [fase, setFase] = useState('escolher');   // escolher | lendo | conferencia | executando
+      const [itens, setItens] = useState([]);
+      const [leitura, setLeitura] = useState({ feitas: 0, total: 0, atual: '' });
+      const [verParecer, setVerParecer] = useState(null);
+
+      const atualizar = (id, patch) => setItens((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+
+      const lerPastas = async (fileList) => {
+        const todos = Array.from(fileList || []).filter((f) => /\.(pdf|docx|xlsx|csv)$/i.test(f.name));
+        // Agrupa pela subpasta de 1º nível: [pasta-mãe]/[subpasta da OP]/.../arquivo
+        const grupos = new Map();
+        for (const f of todos) {
+          const segs = String(f.webkitRelativePath || f.name).split('/');
+          if (segs.length < 3) continue; // arquivo solto na pasta-mãe não entra
+          const chave = segs[1];
+          if (!grupos.has(chave)) grupos.set(chave, []);
+          grupos.get(chave).push(f);
+        }
+        if (grupos.size === 0) {
+          toast.error('Não encontrei subpastas com documentos. Selecione a pasta-mãe, que contém uma pasta por OP.');
+          return;
+        }
+        setFase('lendo');
+        setItens([]);
+        setLeitura({ feitas: 0, total: grupos.size, atual: '' });
+        const lista = [];
+        const vistos = new Map(); // "op|serie" → nome da 1ª pasta (duplicidade dentro da própria fila)
+        let produtos = [];
+        try { produtos = await loadProdutosComFichas(); } catch (e) { console.warn('Falha ao carregar produtos:', e?.message || e); }
+        let seq = 0;
+        const nomesObrig = { op: 'OP', rc: 'RC', etiqueta_externa: 'Etiqueta externa' };
+        for (const [nome, arqs] of Array.from(grupos.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR', { numeric: true }))) {
+          setLeitura((p) => ({ ...p, atual: nome }));
+          const item = { id: ++seq, nome, qtdArquivos: arqs.length, slots: null, op: '', serie: '', faltam: [], aviso: '', status: 'pronta', selecionada: true, resultado: '', erro: '', parecer: null };
+          try {
+            const { slots, ignorados } = await montarSlotsDePasta(arqs);
+            item.slots = slots;
+            const opP = slots.op?.status === 'done' ? parseOP(slots.op.text || '') : null;
+            item.op = (opP?.op || '').trim();
+            item.serie = (opP?.serie || '').trim();
+            item.faltam = Object.keys(nomesObrig).filter((k) => slots[k]?.status !== 'done').map((k) => nomesObrig[k]);
+            if (ignorados.length) item.aviso = `${ignorados.length} arquivo(s) não reconhecido(s)/ignorado(s)`;
+            if (item.faltam.length) {
+              item.status = 'faltando';
+            } else {
+              const corpus = [
+                slots.op?.text || '', slots.rc?.text || '', slots.form_gq_0047?.text || '', slots.etiqueta_externa?.text || '',
+                ...(slots.etiqueta_acessorio || []).filter((it) => it.status === 'done').map((it) => it.text),
+              ].join('\n\n');
+              const ident = detectarProdutoNoTexto(corpus, produtos, opP?.derivacao, opP);
+              const produto = ident?.produto || null;
+              if (!produto) { item.status = 'sem_ficha'; item.aviso = 'Produto não identificado/cadastrado no catálogo.'; }
+              else if (!produto.ficha_id) { item.status = 'sem_ficha'; item.aviso = `Sem Ficha Mestre (${produto.modelo || ''}).`; }
+              else if (!produto.fichaApta) { item.status = 'sem_ficha'; item.aviso = `Ficha Mestre não apta (${produto.modelo || ''}).`; }
+              else if (item.op && item.serie) {
+                const chave = `${item.op}|${item.serie}`;
+                if (vistos.has(chave)) {
+                  item.status = 'repetida'; item.aviso = `Mesma OP/série da pasta "${vistos.get(chave)}".`;
+                } else {
+                  vistos.set(chave, nome);
+                  const { data: ex } = await supabase.from('analises').select('status, created_at')
+                    .eq('numero_op', item.op).eq('numero_serie', item.serie).order('created_at', { ascending: false }).limit(1);
+                  if (ex && ex.length) {
+                    item.status = 'ja_analisada';
+                    item.aviso = `Já consta no Histórico (${(ex[0].status || '').toUpperCase()}${ex[0].created_at ? ', ' + new Date(ex[0].created_at).toLocaleDateString('pt-BR') : ''}).`;
+                  }
+                }
+              }
+            }
+          } catch (e) {
+            item.status = 'erro_leitura';
+            item.erro = e?.message || String(e);
+          }
+          item.selecionada = item.status === 'pronta';
+          lista.push(item);
+          setItens([...lista]);
+          setLeitura((p) => ({ ...p, feitas: lista.length }));
+        }
+        setFase('conferencia');
+      };
+
+      const pendentes = itens.filter((i) => i.selecionada && i.status === 'pronta');
+
+      const executar = async () => {
+        const fila = itens.filter((i) => i.selecionada && i.status === 'pronta');
+        if (fila.length === 0) return;
+        paradoRef.current = false;
+        setFase('executando');
+        let ok = 0, falhas = 0;
+        for (const it of fila) {
+          if (paradoRef.current) break;
+          atualizar(it.id, { status: 'analisando' });
+          try {
+            const parecer = await executarAnaliseLocal(it.slots, { permitirRefazer: false });
+            const opRef = parecer?.produto?.numero_op || it.op || '?';
+            registrarLog(usuarioAtual, 'executar_analise', 'analise', `OP ${opRef}`, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} executou a análise da OP ${opRef} em fila (${(parecer?.resultado_geral || '').toUpperCase()})`);
+            atualizar(it.id, { status: 'analisada', resultado: String(parecer?.resultado_geral || ''), parecer });
+            ok++;
+          } catch (err) {
+            atualizar(it.id, { status: 'erro', erro: err?.message || String(err) });
+            falhas++;
+          }
+        }
+        setFase('conferencia');
+        toast.success(`Fila concluída: ${ok} analisada(s)${falhas ? `, ${falhas} com erro` : ''}${paradoRef.current ? ' (interrompida)' : ''}.`);
+      };
+
+      const rotuloStatus = {
+        pronta: { txt: 'Pronta', cor: '--accent' },
+        analisando: { txt: 'Analisando…', cor: '--accent' },
+        analisada: { txt: 'Analisada', cor: '--status-conforme' },
+        faltando: { txt: 'Documento obrigatório faltando', cor: '--status-nao-conforme' },
+        sem_ficha: { txt: 'Ficha/produto', cor: '--status-nao-conforme' },
+        ja_analisada: { txt: 'Já analisada — pulada', cor: '--status-ressalva' },
+        repetida: { txt: 'Repetida na fila — pulada', cor: '--status-ressalva' },
+        erro: { txt: 'Erro na análise', cor: '--status-nao-conforme' },
+        erro_leitura: { txt: 'Erro na leitura', cor: '--status-nao-conforme' },
+      };
+      const rotuloResultado = (r) => {
+        const s = String(r || '').toLowerCase();
+        if (s.includes('nao') || s.includes('não')) return { txt: 'Não conforme', cls: 'status-badge-nao-conforme' };
+        if (s.includes('ressalva')) return { txt: 'Com ressalvas', cls: 'status-badge-ressalva' };
+        if (s.includes('conforme')) return { txt: 'Conforme', cls: 'status-badge-conforme' };
+        return { txt: s || '—', cls: '' };
+      };
+
+      if (verParecer) {
+        return <ParecerView parecer={verParecer} analiseId={verParecer._analiseId} onBack={() => setVerParecer(null)} backLabel="Voltar à fila" backIcon="arrowLeft" />;
+      }
+
+      const contagem = (st) => itens.filter((i) => i.status === st).length;
+      const executando = fase === 'executando';
+
+      return (
+        <div>
+          <div className="no-print mb-3">
+            <Button variant="ghost" size="sm" onClick={onVoltar} disabled={executando}>
+              <Icon name="arrowLeft" className="h-4 w-4" />Voltar à análise individual
+            </Button>
+          </div>
+          <PageHeader
+            title="Analisar várias pastas"
+            description="Escolha a pasta que contém uma subpasta por OP. A plataforma lê cada uma, mostra a conferência e analisa os lotes um a um, como na análise individual. Lotes que já constam no Histórico são pulados."
+          />
+
+          {fase === 'escolher' && (
+            <Card>
+              <CardContent className="py-8 flex flex-col items-center gap-3 text-center">
+                <input
+                  type="file" ref={inputRef} style={{ display: 'none' }} webkitdirectory="" directory="" multiple
+                  onChange={(e) => { const fs = e.target.files; if (fs && fs.length) lerPastas(fs); e.target.value = ''; }}
+                />
+                <Icon name="upload" className="h-8 w-8 text-accent" />
+                <div className="text-sm text-muted-foreground max-w-xl">
+                  Selecione a <b>pasta-mãe</b> (ex.: “Lotes para analisar”). Cada subpasta dentro dela deve ser uma OP, com todos os documentos do lote.
+                </div>
+                <Button onClick={() => inputRef.current && inputRef.current.click()}>
+                  <Icon name="upload" className="h-4 w-4" />Selecionar pasta-mãe
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {fase === 'lendo' && (
+            <Card>
+              <CardContent className="py-6">
+                <div className="flex items-center gap-2 text-sm">
+                  <Icon name="loader" className="h-4 w-4 animate-spin" />
+                  Lendo pastas… {leitura.feitas}/{leitura.total}{leitura.atual ? ` — ${leitura.atual}` : ''}
+                </div>
+                <div className="mt-3 h-2 rounded-full bg-muted overflow-hidden">
+                  <div className="h-full" style={{ width: `${leitura.total ? Math.round((leitura.feitas / leitura.total) * 100) : 0}%`, backgroundColor: 'hsl(var(--accent))' }} />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {(fase === 'conferencia' || fase === 'executando') && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{itens.length} pasta(s) lida(s)</CardTitle>
+                <CardDescription>
+                  Prontas: {contagem('pronta') + contagem('analisando')} · Analisadas: {contagem('analisada')} · Já analisadas/repetidas: {contagem('ja_analisada') + contagem('repetida')} · Com pendência: {contagem('faltando') + contagem('sem_ficha') + contagem('erro') + contagem('erro_leitura')}.
+                  Pastas com documento obrigatório faltando (OP, RC ou etiqueta externa) ou sem Ficha apta ficam na lista com o aviso e não são analisadas — complete a pasta e selecione a pasta-mãe de novo (o que já foi analisado é pulado).
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center gap-2 flex-wrap mb-3">
+                  <Button onClick={executar} disabled={executando || pendentes.length === 0}>
+                    {executando
+                      ? (<><Icon name="loader" className="h-4 w-4 animate-spin" />Analisando… ({contagem('analisada') + contagem('erro')}/{contagem('analisada') + contagem('erro') + contagem('analisando') + pendentes.length})</>)
+                      : (<><Icon name="check" className="h-4 w-4" />{contagem('analisada') + contagem('erro') > 0 ? 'Continuar' : 'Analisar'} {pendentes.length} lote(s)</>)}
+                  </Button>
+                  {executando && (
+                    <Button variant="outline" onClick={() => { paradoRef.current = true; toast.success('A fila vai parar ao terminar o lote atual.'); }}>Parar após o lote atual</Button>
+                  )}
+                  <Button variant="outline" disabled={executando} onClick={() => { setItens([]); setFase('escolher'); }}>Escolher outra pasta</Button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-muted-foreground border-b">
+                        <th className="py-2 pr-2 w-8"></th>
+                        <th className="py-2 pr-3">Pasta</th>
+                        <th className="py-2 pr-3">OP</th>
+                        <th className="py-2 pr-3">Série</th>
+                        <th className="py-2 pr-3">Situação</th>
+                        <th className="py-2 pr-3">Resultado / aviso</th>
+                        <th className="py-2"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itens.map((it) => {
+                        const r = rotuloStatus[it.status] || { txt: it.status, cor: '--muted-foreground' };
+                        const res = it.status === 'analisada' ? rotuloResultado(it.resultado) : null;
+                        return (
+                          <tr key={it.id} className="border-b align-top">
+                            <td className="py-2 pr-2">
+                              <input type="checkbox" checked={!!it.selecionada} disabled={executando || it.status !== 'pronta'}
+                                onChange={(e) => atualizar(it.id, { selecionada: e.target.checked })} />
+                            </td>
+                            <td className="py-2 pr-3 font-medium">{it.nome}<div className="text-[11px] text-muted-foreground">{it.qtdArquivos} arquivo(s)</div></td>
+                            <td className="py-2 pr-3">{it.op || '—'}</td>
+                            <td className="py-2 pr-3">{it.serie || '—'}</td>
+                            <td className="py-2 pr-3">
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold" style={{ backgroundColor: `hsl(var(${r.cor}) / 0.15)`, color: `hsl(var(${r.cor}))` }}>{r.txt}</span>
+                            </td>
+                            <td className="py-2 pr-3 text-xs">
+                              {res && <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold ${res.cls}`}>{res.txt}</span>}
+                              {it.faltam.length > 0 && <div style={{ color: 'hsl(var(--status-nao-conforme))' }}>Faltando: {it.faltam.join(', ')}</div>}
+                              {it.aviso && <div className="text-muted-foreground">{it.aviso}</div>}
+                              {it.erro && <div style={{ color: 'hsl(var(--status-nao-conforme))' }}>{it.erro}</div>}
+                            </td>
+                            <td className="py-2 text-right">
+                              {it.status === 'analisada' && it.parecer && (
+                                <Button size="sm" variant="outline" onClick={() => setVerParecer(it.parecer)}>Ver parecer</Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      );
+    }
+
     function AnalisePage() {
       const toast = useToast();
       const { perfil: usuarioAtual, can } = usePerm();
@@ -9050,6 +9428,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       // ou 'nova' (tela de upload/nova análise). Pode-se pular direto para 'nova'.
       const [etapa, setEtapa] = useState('buscar');
       const [opSelecionada, setOpSelecionada] = useState(null); // OP escolhida na lista (só informativo)
+      const [modoFila, setModoFila] = useState(false);          // fila de várias pastas
 
       // Gera o pré-preenchimento ANOTANDO o PDF original.
       // Para OP: ✓ em cada [ ] e data da conciliação ao lado de cada label "Data" na última página.
@@ -9241,37 +9620,8 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         }
       }
 
-      // Classifica um arquivo da pasta no slot correto (OP, RC, etiqueta externa,
-      // etiqueta de acessório, reprocesso, RNC, FORM). Usa nome + extensão e, quando
-      // ambíguo, o CONTEÚDO extraído (ex.: etiqueta de acessório tem "Acessório Exclusivo";
-      // OP tem "O.P./Estágio"; RC tem "Relação de Componentes").
-      async function classificarArquivo(file) {
-        const nome = (file.name || '').toLowerCase();
-        const ext = (nome.match(/\.[^.]+$/) || [''])[0];
-        if (ext === '.xlsx' || ext === '.csv') return { slot: 'rc' };
-        if (ext === '.docx') {
-          let txt = '';
-          try { txt = await extractTextFromFile(file); } catch (e) {}
-          if (/acess[óo]rio\s+exclusivo/i.test(txt)) return { slot: 'etiqueta_acessorio' };
-          return { slot: 'etiqueta_externa' };
-        }
-        if (ext === '.pdf') {
-          if (/reprocesso/i.test(nome)) return { slot: 'op_reprocesso' };
-          if (/\brnc\b/i.test(nome)) return { slot: 'rnc' };
-          if (/form.?gq.?0047/i.test(nome)) return { slot: 'form_gq_0047' };
-          if (/^rc[_\-\s]/i.test(nome) || /rela[çc][ãa]o.*componentes/i.test(nome)) return { slot: 'rc' };
-          if (/^op[_\-\s]/i.test(nome) || /ordem.*produ/i.test(nome)) return { slot: 'op' };
-          // Ambíguo pelo nome → desambigua pelo conteúdo
-          let txt = '';
-          try { txt = await extractTextFromFile(file); } catch (e) {}
-          if (/FORM-GQ-0047|CHECK-?LIST/i.test(txt)) return { slot: 'form_gq_0047' };
-          if (/rela[çc][ãa]o de componentes/i.test(txt)) return { slot: 'rc' };
-          if (/O\.?P\.?\s*:|Est[áa]gio\s*:|Ordem de Produ/i.test(txt)) return { slot: 'op' };
-          if (/n[ãa]o\s+conformidade|\bRNC\b/i.test(txt)) return { slot: 'rnc' };
-          return { slot: null };
-        }
-        return { slot: null };
-      }
+      // (classificarArquivo e montarSlotsDePasta agora ficam fora do componente,
+      //  para a fila de várias pastas usar a mesma classificação.)
 
       // Recebe todos os arquivos de uma pasta, classifica cada um e preenche os slots.
       async function processarPasta(fileList) {
@@ -9507,12 +9857,18 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         return <ParecerView parecer={parecer} analiseId={parecer._analiseId} onBack={handleNovaAnalise} backLabel="Nova análise" backIcon="plus" />;
       }
 
+      // Fila de várias pastas (uma subpasta por OP), analisadas uma a uma.
+      if (modoFila) {
+        return <AnaliseEmFilaPage onVoltar={() => setModoFila(false)} />;
+      }
+
       // Etapa de busca: lista de OPs finalizadas pendentes (importadas do Sapiens).
       if (etapa === 'buscar') {
         return (
           <BuscarOPsPendentes
             onSelecionar={(op) => { setOpSelecionada(op); setEtapa('nova'); }}
             onNovaAvulsa={() => { setOpSelecionada(null); setEtapa('nova'); }}
+            onFila={() => setModoFila(true)}
           />
         );
       }
@@ -9522,6 +9878,9 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           <div className="no-print mb-3 flex items-center justify-between gap-3 flex-wrap">
             <Button variant="ghost" size="sm" onClick={() => { setOpSelecionada(null); setEtapa('buscar'); }}>
               <Icon name="arrowLeft" className="h-4 w-4" />Voltar à lista de OPs
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setModoFila(true)}>
+              <Icon name="upload" className="h-4 w-4" />Analisar várias pastas
             </Button>
             {opSelecionada && (
               <span className="text-sm px-3 py-1.5 rounded-md border font-medium" style={{ backgroundColor: 'hsl(var(--accent) / 0.10)', color: 'hsl(var(--accent))' }}>

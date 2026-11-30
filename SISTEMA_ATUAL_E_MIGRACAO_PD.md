@@ -112,6 +112,13 @@ Na migração, **tudo isso sai** e a autenticação passa a ser do SCM.
 - Estar na fila libera a reanálise de uma OP já finalizada (sem isso, o sistema bloqueia a análise como duplicada).
 - O botão "Limpar lista" esvazia a fila para todos.
 
+**a.1) Fila de várias pastas (novo, 11/2026)**
+- Botão "Analisar várias pastas" (na lista de OPs e na tela de nova análise). A usuária escolhe a **pasta-mãe**, com uma subpasta por OP.
+- O sistema lê cada subpasta com a mesma classificação e as mesmas regras de pasta da análise individual e mostra uma tela de conferência: OP, série, documentos faltando, Ficha apta, e se o lote já existe no Histórico.
+- Pastas com documento obrigatório faltando (OP, RC ou etiqueta externa), sem Ficha apta ou com lote já analisado (ou repetido na fila) permanecem na lista com o aviso e **não são analisadas** (lote já analisado é pulado).
+- A execução é **uma pasta por vez**, pelo mesmo caminho da análise individual. Um erro não trava as demais; dá para parar após o lote atual e continuar. Cada lote analisado abre o parecer normal ("Ver parecer").
+- Tudo roda no navegador, sem tabela nova. A fila não é guardada: se a aba for fechada, as análises já concluídas ficam salvas e basta selecionar a pasta-mãe de novo (as concluídas são puladas).
+
 **b) Envio dos documentos**
 - A usuária arrasta a **pasta inteira da OP** ou envia arquivo por arquivo.
 - O sistema classifica cada arquivo (OP, RC, etiqueta externa, etiqueta de acessório, FORM, reprocesso, RNC) pela extensão, pelo nome e, quando há dúvida, pelo conteúdo.
