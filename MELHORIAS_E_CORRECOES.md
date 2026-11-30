@@ -229,6 +229,7 @@ Impacto médio · Esforço P · **Agora**
 Impacto alto · Esforço P/M · **Agora**
 - **Hoje:** o motor, o Slack, o tempo de estágio e a exportação usam regras diferentes. Exemplo: Data/Validade vai ao canal do PCP no Slack, mas o motor atribui ao Almoxarifado quando o documento é etiqueta. O "Retorno das correções por setor" cruza setores que não se correspondem.
 - **Proposta:** regra única, gravada em cada apontamento no momento da análise.
+- **Andamento (30/11/2026):** o motor, o Slack individual/em lote e o tempo de estágio já usam a mesma regra (etiqueta/RC/baixa de acessório = Almoxarifado; resto = PCP). Falta conferir o "Retorno das correções por setor" e gravar o setor no apontamento na criação.
 
 **C4 · Equipamento obtido de 6 a 7 formas diferentes**
 Impacto médio · Esforço P · **Agora**

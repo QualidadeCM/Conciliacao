@@ -22,7 +22,7 @@ fora do ar — avise a Qualidade.
 
 | Item | Para quê |
 |---|---|
-| **Dashboard** | Indicadores gerais: total de análises, conformes/ressalvas/corrigidas, documentos mais corrigidos, melhorias regulatórias sugeridas. |
+| **Dashboard** | Indicadores gerais: total de análises, conformes/ressalvas/corrigidas, documentos mais corrigidos, retorno das correções por setor, melhorias regulatórias sugeridas. Tem o botão **Gerar relatório**. |
 | **Análise** | Onde se sobe os documentos de um lote e roda a conciliação. |
 | **Histórico** | Lista de todas as análises já feitas, com filtros, exportações e reenvio de cobranças. |
 | **NFs de venda** | Rastreabilidade: liga cada número de série a sua nota fiscal de saída. |
@@ -71,15 +71,35 @@ venda vinculada.
 Botão **Ações** reúne:
 
 - **Importar planilha** — dá entrada em várias OPs de uma vez via XLSX.
-- **Reanalisar OP corrigida** — reprocessa uma OP que já foi corrigida.
+- **Reanalisar documentos corrigidos** — reprocessa lotes cujos documentos
+  foram corrigidos (qualquer documento, inclusive pastas inteiras). Conta
+  como **correção** nos indicadores. Se o problema foi da plataforma (e os
+  documentos estavam certos), marque **"Erro da plataforma"** e descreva o
+  erro: a reanálise **não** conta como não conformidade nem como correção.
 - **Enviar problema em pacote** — agrupa o mesmo apontamento em várias OPs e
-  manda uma única mensagem ao Slack do setor responsável, marcando os
-  operadores. OPs já cobradas por aquele mesmo problema aparecem com a marca
-  "já enviada há X dias" e vêm desmarcadas — só reenvia se você marcar de
-  novo.
+  manda uma única mensagem ao Slack do setor responsável, marcando quem
+  executou o estágio responsável (Almoxarifado → Estágio 50; PCP → Estágio
+  60). OPs já cobradas por aquele mesmo problema aparecem com a marca "já
+  enviada há X dias" e vêm desmarcadas — só reenvia se você marcar de novo.
+  Itens tratados só pela Garantia da Qualidade (aptidão de inspetor, FORM,
+  Ficha Mestre) não entram no envio.
 - **Exportar OPs em aberto** — planilha com uma linha por apontamento
   pendente (o que falta corrigir, de quem e onde).
-- **Exportar Histórico** — planilha com todas as análises do período filtrado.
+- **Exportar Histórico** — planilha com todas as análises do período filtrado,
+  incluindo a **NF de venda** vinculada (número, emissão, cliente e tipo de
+  saída).
+
+**Acompanhamento de correções.** Cada envio ao Slack fica registrado. Na
+linha da análise aparece o chip de situação (aguardando, atrasada ou
+retornou) e há filtros para isso. O prazo é de **1 dia útil** quando o lote
+já saiu com NF de venda e de **3 dias úteis** nos demais (segunda a sexta,
+sem feriados). No Dashboard, o cartão "Retorno das correções por setor"
+resume o cenário.
+
+**Refazer a análise de um lote.** Na tela do parecer, **Refazer** reanalisa
+com documentos corrigidos; **Refazer — erro da plataforma** reanalisa com os
+mesmos documentos e exige o motivo (fica registrado e a reanálise não é
+contada como correção).
 - **Exportar p/ auditoria** — formato específico para auditoria externa.
 - **Backup mensal** — gera um arquivo de backup das análises do mês.
 
@@ -99,7 +119,9 @@ Abas:
 - **Não lidos** — arquivos que a plataforma tentou ler e não conseguiu
   (nota corrompida, formato inesperado etc.).
 
-Botão **Varrer agora** dispara uma nova leitura da pasta de rede (só lê
+A plataforma faz uma varredura automática da pasta de rede **todo dia** (a
+frequência pode ser trocada para mensal em Configurações → pasta de rede das
+NFs). O botão **Varrer agora** dispara uma nova leitura na hora (só lê
 arquivo novo ou alterado — não reprocessa o que já foi lido). Se a nota não
 foi lida corretamente, use **Vincular NF** na aba "OPs sem NF" para informar
 manualmente ou reenviar o PDF daquela nota.

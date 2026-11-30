@@ -77,10 +77,20 @@ Pontos importantes:
 
 3. Salve o arquivo.
 
-Como funciona o roteamento: a plataforma classifica cada NC por setor (rotulagem/
-dados cadastrais → Almoxarifado; processo/produção → PCP) e envia **uma mensagem
-por canal** com apenas as NCs daquele setor. O serviço escolhe o webhook pelo campo
-`canal` (`pcp` / `almoxarifado`) recebido da plataforma.
+Como funciona o roteamento: a plataforma classifica cada NC por setor e envia
+**uma mensagem por canal** com apenas as NCs daquele setor. O serviço escolhe o
+webhook pelo campo `canal` (`pcp` / `almoxarifado`) recebido da plataforma.
+
+Regra do setor (atualizada em 11/2026):
+
+- **Almoxarifado:** tudo que for etiqueta (externa e de acessório), tudo que for RC
+  e baixa de acessório.
+- **PCP:** OP, FORM e o restante.
+
+**Não são enviados ao Slack** (a Garantia da Qualidade trata direto): inspetor fora
+da aptidão ou não cadastrado, data/cópia controlada do FORM, itens da Ficha Mestre
+(derivação sem Ficha, produto não identificado) e data da conciliação não
+identificada.
 
 > Garanta que `.env`, `.env.*` e afins estão no `.gitignore` (já estão no projeto),
 > para a URL nunca ir para o Git.
@@ -91,10 +101,14 @@ A mensagem de cada NC pode marcar automaticamente **quem executou, naquela OP
 específica**, o estágio ligado ao problema — não é uma lista fixa de pessoas nem
 uma escolha solta: é resolvido a cada análise, a partir da própria OP.
 
-- Problema de **etiqueta** (Almoxarifado) → menciona quem executou o
+- Problema de **etiqueta ou RC** (Almoxarifado) → menciona quem executou o
   **Estágio 50 — Embalagem** nessa OP.
-- Problema na **OP** (PCP) → menciona quem executou o
+- Problema na **OP ou FORM** (PCP) → menciona quem executou o
   **Estágio 60 — Conciliação da Produção** nessa OP.
+- A mesma regra vale para o envio individual e para o **envio em lote (pacote)**.
+- Cada envio, individual ou em lote, fica registrado no acompanhamento de
+  correções (prazo de 1 dia útil se o lote já saiu com NF de venda, 3 dias úteis
+  nos demais).
 
 Para isso funcionar, cadastre o Slack ID do colaborador uma vez:
 
@@ -201,3 +215,7 @@ Resposta esperada: `{"ok":true}` e a mensagem no canal.
   achar o Slack ID; a caixa "Enviar ao Slack" mostra o checkbox de menção por
   setor, e `confirmarEnvioSlack` monta `<@ID>` no início do texto daquele setor
   antes de chamar `${base}/notificar-slack` com `{ texto, canal }`.
+- Regras de setor/estágio (motor): `setorDoApontamento`, `estagioQueCorrige` e
+  `naoVaiAoSlack` — usadas tanto em `abrirAlertaSlack` (individual) quanto em
+  `EnviarPacoteProblemaModal` (lote). Cada envio grava em `correcoes_solicitadas`
+  (migration `migration-correcoes-solicitadas.sql`).

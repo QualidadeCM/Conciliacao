@@ -2,7 +2,8 @@
 
 Mapa de todas as verificações do motor de análise e como cada uma é classificada
 hoje quando o resultado **não** é conforme. Serve para a Qualidade revisar se a
-severidade está adequada. Data: 22/07/2026.
+severidade está adequada. Data: 22/07/2026 · atualizado em 30/11/2026 (campos em
+branco na RC/etiqueta de acessório, setor responsável e Slack).
 
 Legenda:
 - **NC** = Não Conformidade (reprova o lote, exige correção/reanálise).
@@ -35,8 +36,9 @@ Legenda:
 | RC anexada | RC não identificada/parseada | — | — |
 | RC — sem componentes "Não Conforme" | RC traz componente marcado "Não Conforme" | — | — |
 | Correspondência RC × OP | A O.P. informada na RC ≠ OP analisada | Não foi possível identificar a O.P. na RC | Conforme se bate |
-| Lote/série dos acessórios — RC × Etiqueta | Lote/série do acessório diverge entre RC e etiqueta | — | — |
-| Classificação Fabricante/Fornecedor dos acessórios | Rótulo Fabricante/Fornecedor da etiqueta ≠ ficha | — | — |
+| Lote/série dos acessórios — RC × Etiqueta | Lote/série do acessório diverge entre RC e etiqueta; **ou o acessório está na RC sem lote/série e a etiqueta traz um** *(novo 11/2026)* | Lote/série em branco na etiqueta *(novo 11/2026)* | A coluna de lote da RC é lida pela estrutura da linha (aceita série só numérica, ex.: 901606). Só aponta "sem lote" quando a linha da RC foi reconhecida. |
+| Classificação Fabricante/Fornecedor dos acessórios | Rótulo Fabricante/Fornecedor da etiqueta ≠ ficha | Fabricante/Fornecedor em branco na etiqueta *(novo 11/2026)* | — |
+| Descrição do acessório em branco na etiqueta | — | Descrição em branco *(novo 11/2026)* | — |
 | Validade dos acessórios estéreis | Problema de validade em acessório estéril | — | — |
 | Descrição do acessório × Código Sapiens | Descrição incompatível com o código | — | — |
 | Data de fabricação — acessórios Confiance | Data de fabricação do acessório divergente | — | — |
@@ -95,6 +97,24 @@ diverge → o item é **NC**; se só houver campos de ressalva → **Ressalva**.
 | Controle de processo (BPF) | — | Estágios não detectados na OP | — |
 | OP de Reprocesso | — | — | Conforme se anexada; N/A se não |
 | RNCs associados | — | — | Conforme se anexado; N/A se não |
+
+---
+
+## Setor responsável, Slack e reanálises (regras vigentes desde 11/2026)
+
+**Setor responsável pelo apontamento**
+- **Almoxarifado:** tudo que for etiqueta (externa e de acessório), tudo que for RC e baixa de acessório. Tempo de Estágio 5 e 50 também.
+- **PCP:** OP, FORM e o restante.
+- O setor fica gravado no apontamento (`setor_responsavel`) quando definido na análise; senão vale a regra acima.
+
+**Quem é mencionado no Slack**
+- Almoxarifado → quem executou o **Estágio 50** na OP. PCP → quem executou o **Estágio 60**.
+- Vale igual para o envio individual e para o envio em lote (pacote).
+- **Não vão ao Slack** (são tratados pela Garantia da Qualidade): inspetor fora da aptidão ou não cadastrado, data/cópia controlada do FORM, itens da Ficha Mestre (derivação sem Ficha, produto não identificado) e data da conciliação não identificada.
+
+**Reanálise que não conta como não conformidade corrigida**
+- `atualizacao_ficha`, `atualizacao_cadastro` e **`erro_sistema`** (erro de análise da plataforma, com motivo obrigatório) são tratadas como ajuste: não contam como NC nem como correção nos indicadores.
+- As demais reanálises (OP corrigida, documentos corrigidos) contam como correção.
 
 ---
 
