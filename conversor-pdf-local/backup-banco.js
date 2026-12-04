@@ -21,8 +21,15 @@
    Cada .json é um array com TODAS as linhas da tabela (paginado de 1000 em
    1000 — o PostgREST corta em 1000 por requisição).
 
-   NÃO inclui os arquivos do Storage (bucket pacotes-analise), que são os ZIPs
-   dos pacotes e pesam muito. Esses continuam no Supabase.
+   Atualizado em 04/12/2026 (preparação da migração para o SCM): descobre todas
+   as tabelas sozinho, confere a contagem de linhas com o banco, inclui a lista
+   de usuários do login (auth_usuarios.json), o bucket form-templates e a
+   descrição das colunas (_estrutura_openapi.json).
+
+   NÃO inclui os arquivos do bucket pacotes-analise (ZIPs e documentos
+   originais, que pesam muito): para esses use arquivar-storage.js.
+   A estrutura completa (índices, regras, funções) vem do SQL
+   sql/backup/extrair-estrutura-banco.sql, rodado no SQL Editor do Supabase.
    ============================================================================ */
 
 const fs = require('fs');
@@ -50,8 +57,9 @@ if (!URL || !KEY) {
   process.exit(1);
 }
 
-// Todas as tabelas da plataforma (levantadas do código em 28/08/2026).
-const TABELAS = [
+// Lista de reserva (usada só se não for possível descobrir as tabelas sozinho).
+// Atualizada em 04/12/2026: inclui correcoes_solicitadas.
+const TABELAS_RESERVA = [
   'analises',
   'apontamentos',
   'produtos',
@@ -64,6 +72,7 @@ const TABELAS = [
   'nfs_venda',
   'nfs_venda_falhas',
   'envios_pacote',
+  'correcoes_solicitadas',
   'melhorias_regulatorias',
   'worklist_ops',
   'solicitacoes',
@@ -73,7 +82,62 @@ const TABELAS = [
   'logs_atividade',
 ];
 
+// Buckets pequenos que devem ir junto no backup (template do FORM-GQ-0047 etc.).
+// Os ZIPs dos pacotes (bucket pacotes-analise) NÃO entram aqui: use arquivar-storage.js.
+const BUCKETS_PEQUENOS = ['form-templates'];
+
 const supabase = createClient(URL, KEY, { auth: { persistSession: false } });
+
+// Descobre TODAS as tabelas do schema public e a estrutura (colunas/tipos) pela
+// descrição OpenAPI que o próprio Supabase expõe. Assim nenhuma tabela nova fica de fora.
+async function descobrirEstrutura() {
+  try {
+    const r = await fetch(`${URL}/rest/v1/`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const doc = await r.json();
+    const tabelas = Object.keys(doc.paths || {})
+      .filter((p) => p !== '/' && !p.startsWith('/rpc/'))
+      .map((p) => p.slice(1));
+    if (!tabelas.length) throw new Error('nenhuma tabela encontrada');
+    return { tabelas, doc };
+  } catch (e) {
+    console.log(`  (não consegui descobrir as tabelas automaticamente: ${e?.message || e}; usando a lista de reserva)`);
+    return { tabelas: TABELAS_RESERVA, doc: null };
+  }
+}
+
+// Usuários do login (Auth): necessários para o de-para com o SCM (quem fez cada ação).
+// Não traz senha (o Supabase não expõe o hash por esta API).
+async function baixarUsuariosAuth() {
+  const out = [];
+  for (let page = 1; ; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const us = data?.users || [];
+    out.push(...us.map((u) => ({
+      id: u.id, email: u.email, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at,
+      email_confirmed_at: u.email_confirmed_at, banned_until: u.banned_until || null,
+      user_metadata: u.user_metadata || {}, app_metadata: u.app_metadata || {},
+    })));
+    if (us.length < 1000) break;
+  }
+  return out;
+}
+
+// Copia os arquivos de um bucket pequeno (primeiro nível) para a pasta temporária.
+async function baixarBucket(bucket, pastaDestino) {
+  const { data: lista, error } = await supabase.storage.from(bucket).list('', { limit: 1000 });
+  if (error) throw error;
+  fs.mkdirSync(pastaDestino, { recursive: true });
+  let n = 0;
+  for (const f of (lista || []).filter((x) => x.id)) {   // x.id vazio = subpasta
+    const { data, error: eDl } = await supabase.storage.from(bucket).download(f.name);
+    if (eDl) throw eDl;
+    fs.writeFileSync(path.join(pastaDestino, f.name), Buffer.from(await data.arrayBuffer()));
+    n++;
+  }
+  return n;
+}
 
 async function baixarTabela(tabela) {
   const PAG = 1000;
@@ -104,26 +168,62 @@ async function baixarTabela(tabela) {
   console.log(`Destino: ${destino}`);
   console.log('');
 
-  const manifesto = { gerado_em: agora.toISOString(), supabase_url: URL, tabelas: {}, erros: {} };
+  const manifesto = { gerado_em: agora.toISOString(), supabase_url: URL, tabelas: {}, conferencia: {}, erros: {}, extras: {} };
+
+  const { tabelas: TABELAS, doc } = await descobrirEstrutura();
+  if (doc) {
+    fs.writeFileSync(path.join(tmp, '_estrutura_openapi.json'), JSON.stringify(doc.definitions || doc, null, 1), 'utf8');
+  }
+  console.log(`${TABELAS.length} tabela(s) encontrada(s).`);
 
   for (const t of TABELAS) {
     try {
       const linhas = await baixarTabela(t);
-      fs.writeFileSync(path.join(tmp, `${t}.json`), JSON.stringify(linhas, null, 1), 'utf8');
+      fs.writeFileSync(path.join(tmp, `${t}.json`), JSON.stringify(linhas), 'utf8');
       manifesto.tabelas[t] = linhas.length;
-      console.log(`\r  OK  ${t}: ${linhas.length} linha(s)`.padEnd(60));
+      // Conferência: contagem no banco × linhas baixadas.
+      const { count } = await supabase.from(t).select('*', { count: 'exact', head: true });
+      manifesto.conferencia[t] = { baixadas: linhas.length, no_banco: count ?? null, confere: count == null ? null : count === linhas.length };
+      const marca = count != null && count !== linhas.length ? 'DIFERENTE' : 'OK';
+      console.log(`\r  ${marca}  ${t}: ${linhas.length} linha(s)${count != null ? ` (banco: ${count})` : ''}`.padEnd(70));
     } catch (e) {
       const msg = e?.message || String(e);
       manifesto.erros[t] = msg;
-      console.log(`\r  --  ${t}: ${msg}`.padEnd(60));
+      console.log(`\r  --  ${t}: ${msg}`.padEnd(70));
+    }
+  }
+
+  // Usuários do login (para o de-para com o SCM)
+  try {
+    const us = await baixarUsuariosAuth();
+    fs.writeFileSync(path.join(tmp, 'auth_usuarios.json'), JSON.stringify(us, null, 1), 'utf8');
+    manifesto.extras.auth_usuarios = us.length;
+    console.log(`  OK  auth_usuarios: ${us.length} usuário(s)`);
+  } catch (e) {
+    manifesto.erros.auth_usuarios = e?.message || String(e);
+    console.log(`  --  auth_usuarios: ${manifesto.erros.auth_usuarios}`);
+  }
+
+  // Buckets pequenos (template do FORM etc.)
+  for (const b of BUCKETS_PEQUENOS) {
+    try {
+      const n = await baixarBucket(b, path.join(tmp, `storage_${b}`));
+      manifesto.extras[`storage_${b}`] = n;
+      console.log(`  OK  bucket ${b}: ${n} arquivo(s)`);
+    } catch (e) {
+      manifesto.erros[`storage_${b}`] = e?.message || String(e);
+      console.log(`  --  bucket ${b}: ${manifesto.erros[`storage_${b}`]}`);
     }
   }
 
   fs.writeFileSync(path.join(tmp, '_MANIFESTO.json'), JSON.stringify(manifesto, null, 2), 'utf8');
 
-  // Compacta tudo num único arquivo.
+  // Compacta tudo num único arquivo (inclui subpastas dos buckets).
   const zip = new AdmZip();
-  for (const f of fs.readdirSync(tmp)) zip.addLocalFile(path.join(tmp, f));
+  for (const f of fs.readdirSync(tmp)) {
+    const p = path.join(tmp, f);
+    if (fs.statSync(p).isDirectory()) zip.addLocalFolder(p, f); else zip.addLocalFile(p);
+  }
 
   try {
     fs.mkdirSync(destino, { recursive: true });
