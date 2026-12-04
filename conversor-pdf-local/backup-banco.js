@@ -139,16 +139,32 @@ async function baixarBucket(bucket, pastaDestino) {
   return n;
 }
 
+// Baixa a tabela inteira, paginando. Tabelas com linhas grandes (ex.: analises, que
+// guarda o parecer completo em jsonb) estouram o tempo limite do Supabase com 1000
+// linhas por vez: nesse caso reduz o tamanho da página automaticamente (1000 → 10).
+// Ordena por "id" (quando existe) para a paginação não repetir nem pular linhas.
 async function baixarTabela(tabela) {
-  const PAG = 1000;
+  let pag = 1000;
   let de = 0;
+  let ordenar = true;
   const out = [];
   for (;;) {
-    const { data, error } = await supabase.from(tabela).select('*').range(de, de + PAG - 1);
-    if (error) throw error;
+    let q = supabase.from(tabela).select('*');
+    if (ordenar) q = q.order('id', { ascending: true });
+    const { data, error } = await q.range(de, de + pag - 1);
+    if (error) {
+      const msg = String(error.message || '');
+      if (ordenar && /column .*id.* does not exist|could not find/i.test(msg)) { ordenar = false; continue; }
+      if (/timeout|canceling statement/i.test(msg) && pag > 10) {
+        pag = Math.max(10, Math.floor(pag / 4));
+        process.stdout.write(`\r  ${tabela}: lento, reduzindo para ${pag} linhas por vez…`.padEnd(70));
+        continue;
+      }
+      throw error;
+    }
     out.push(...(data || []));
-    if (!data || data.length < PAG) break;
-    de += PAG;
+    if (!data || data.length < pag) break;
+    de += pag;
     process.stdout.write(`\r  ${tabela}: ${out.length} linhas…`);
   }
   return out;
