@@ -5,12 +5,12 @@
 -- com um JSON contendo: colunas, chaves/restrições, índices, regras de acesso
 -- (RLS/policies), gatilhos (triggers), funções e views do schema public.
 --
--- Como usar: Supabase → SQL Editor → cole e rode. No resultado, clique na célula
--- "estrutura", copie o conteúdo e salve como estrutura-banco.json
--- (ou use "Download CSV" do painel de resultados).
+-- Como usar: Supabase → SQL Editor → cole e rode. No resultado (1 linha), use
+-- Export → "Copy as JSON", cole num editor de texto (Bloco de Notas) e salve como
+-- estrutura-banco.json. Ele sai no formato [ { "estrutura": { ... } } ].
 -- Não altera nada e não traz dados das tabelas.
 -- ============================================================================
-select jsonb_pretty(jsonb_build_object(
+select (jsonb_build_object(
   'gerado_em', now(),
 
   'colunas', (
