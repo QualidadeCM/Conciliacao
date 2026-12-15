@@ -5166,6 +5166,13 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
        DETECTAR PRODUTO E CARREGAR FICHA MESTRE DO SUPABASE
        ==================================================================== */
 
+    // Prefixo da série a partir da "Convenção do Nº de Série" da Ficha
+    // ("HIS66-AAAAMM-N" → "HIS66"). Devolve null se vazia ou fora do formato.
+    function prefixoDaConvencao(conv) {
+      const m = String(conv || '').trim().toUpperCase().match(/^([A-Z][A-Z0-9]*)-?AAAAMM-?N$/);
+      return m ? m[1] : null;
+    }
+
     async function loadProdutosComFichas() {
       // Decisão de 18/06/2026: a derivação agora vive na FICHA, não no produto.
       // Cada produto tem 1 entrada no catálogo (por modelo). Cada ficha define
@@ -5206,6 +5213,9 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           modelo: f.produto.modelo,
           familia: f.produto.equipamento,
           serialPrefix: f.produto.codigo_referencia,
+          // Convenção do nº de série da FICHA (ex.: "HIS66-AAAAMM-N"): é a fonte da
+          // conferência da série; o código de referência do produto fica de reserva.
+          convencaoSerie: f.convencao_nro_serie || '',
           registroAnvisa: f.produto.registro_anvisa,
           derivacao: f.derivacao || '000',
           derivacaoDescricao: f.derivacao_descricao || 'Padrão',
@@ -7493,17 +7503,35 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       // Convenção
       // Convenção: confere a série de CADA documento (antes só a da OP, ou a da
       // etiqueta quando a OP não tinha) — uma etiqueta fora do padrão não escapa mais.
-      if (produto?.serialPrefix && seriesPresentes.length) {
-        const re = new RegExp(`^${produto.serialPrefix}-?\\d{4}\\d{1,2}-?\\d+$`, 'i');
-        const fora = seriesPresentes.filter(([, v]) => !re.test(v));
+      // Fonte da convenção (15/12/2026): a "Convenção do Nº de Série" da FICHA manda; se
+      // estiver vazia/fora do formato, vale o código de referência do produto (Catálogo).
+      // Se os dois existirem e forem diferentes, é erro de CADASTRO (ressalva), e uma série
+      // que segue o código do produto mas não a Ficha NÃO vira NC falsa.
+      const prefProduto = String(produto?.serialPrefix || '').trim().toUpperCase();
+      const prefFicha = prefixoDaConvencao(produto?.convencaoSerie);
+      const prefSerie = prefFicha || prefProduto;
+      if (prefSerie && seriesPresentes.length) {
+        const mkRe = (p) => new RegExp(`^${p}-?\\d{4}\\d{1,2}-?\\d+$`, 'i');
+        const re = mkRe(prefSerie);
+        const cadastroDiverge = !!(prefFicha && prefProduto && prefFicha !== prefProduto);
+        if (cadastroDiverge) {
+          ressSerie.push(`cadastro divergente: convenção da Ficha "${prefFicha}-AAAAMM-N" × código de referência do produto "${prefProduto}"`);
+          apontar('ressalva', 1, 'Ficha Mestre', `Cadastro divergente: a Convenção do Nº de Série da Ficha ("${prefFicha}-AAAAMM-N") é diferente do código de referência do produto no Catálogo ("${prefProduto}").`, 'Acertar o cadastro: Cadastro → Catálogo (Código de referência) ou a Convenção na Ficha Mestre, e refazer a análise.', 'ISO 13485 §7.5.9');
+        }
+        let fora = seriesPresentes.filter(([, v]) => !re.test(v));
+        // Segue o código do produto, mas não a Ficha: o problema é o cadastro (já em ressalva acima).
+        const soProduto = cadastroDiverge ? fora.filter(([, v]) => mkRe(prefProduto).test(v)) : [];
+        if (cadastroDiverge) fora = fora.filter(([, v]) => !mkRe(prefProduto).test(v));
         if (fora.length === 0) {
-          okSerie.push(`convenção "${produto.serialPrefix}-AAAAMM-N" respeitada`);
+          okSerie.push(soProduto.length
+            ? `série segue o código do produto "${prefProduto}-AAAAMM-N", mas não a Ficha "${prefFicha}-AAAAMM-N" (cadastro divergente)`
+            : `convenção "${prefSerie}-AAAAMM-N" respeitada`);
         } else {
-          ncSerie.push(`fora da convenção "${produto.serialPrefix}-AAAAMM-N" da Ficha Mestre (${fora.map(([d, v]) => `${d}: ${v}`).join(' | ')})`);
+          ncSerie.push(`fora da convenção "${prefSerie}-AAAAMM-N" da Ficha Mestre (${fora.map(([d, v]) => `${d}: ${v}`).join(' | ')})`);
           for (const [doc, v] of fora) {
             // Já apontado acima como "difere da OP" — não duplica o mesmo erro.
             if (doc !== 'OP' && op?.serie && v !== op.serie) continue;
-            apontar('nao_conforme', 1, doc === 'Etiqueta' ? 'Etiqueta Externa' : doc === 'FORM' ? 'FORM-GQ-0047' : 'OP', `Número de série "${v}" (${doc}) não segue a convenção da Ficha Mestre ("${produto.serialPrefix}-AAAAMM-N").`, 'Corrigir o número de série conforme a convenção da Ficha Mestre; se a convenção mudou, atualizar a Ficha e refazer a análise.', 'ISO 13485 §7.5.9');
+            apontar('nao_conforme', 1, doc === 'Etiqueta' ? 'Etiqueta Externa' : doc === 'FORM' ? 'FORM-GQ-0047' : 'OP', `Número de série "${v}" (${doc}) não segue a convenção da Ficha Mestre ("${prefSerie}-AAAAMM-N").`, 'Corrigir o número de série conforme a convenção da Ficha Mestre; se a convenção mudou, atualizar a Ficha e refazer a análise.', 'ISO 13485 §7.5.9');
           }
         }
       }

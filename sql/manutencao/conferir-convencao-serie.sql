@@ -39,5 +39,16 @@ select a.numero_op, a.numero_serie, a.status, a.created_at,
    and not exists (select 1 from analises r where r.analise_origem_id = a.id)  -- só a vigente
  order by a.created_at;
 
--- 4) Correção (exemplo — troque o modelo e o código antes de rodar):
+-- 4) ALINHAR as Fichas ao código do produto (rode ANTES de usar a regra nova —
+--    a partir de 15/12/2026 a análise valida a série pela convenção da FICHA).
+--    Mantém o comportamento que a análise já tinha (que usava o código do produto)
+--    e corrige as convenções cortadas pela importação. Confira o bloco 2 antes.
+-- update fichas_mestres f
+--    set convencao_nro_serie = p.codigo_referencia || '-AAAAMM-N'
+--   from produtos p
+--  where p.id = f.produto_id
+--    and p.codigo_referencia is not null and p.codigo_referencia <> ''
+--    and coalesce(f.convencao_nro_serie, '') <> p.codigo_referencia || '-AAAAMM-N';
+
+-- 5) Correção de um produto (exemplo — troque o modelo e o código antes de rodar):
 -- update produtos set codigo_referencia = 'HIS66' where modelo = 'CM-OTC00XXH';

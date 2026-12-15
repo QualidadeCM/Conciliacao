@@ -374,7 +374,7 @@ O motor é o ativo mais valioso do sistema.
 ### 3.3 Verificações por camada
 
 **Camada 1 — consistência entre documentos**
-- **Série:** OP × etiqueta × FORM e convenção `PREFIXO-AAAAMM-N`.
+- **Série:** OP × etiqueta × FORM e convenção `PREFIXO-AAAAMM-N`. Desde 15/12/2026 o prefixo vem da **Convenção do Nº de Série da Ficha** (ex.: `HIS66-AAAAMM-N`); se a Ficha estiver vazia, usa o código de referência do produto (Catálogo). Se os dois divergirem, gera ressalva de cadastro divergente. O "Importar de documentos" preenche o prefixo completo, com dígitos.
 - **RC:** presente e da mesma OP.
 - **Cronologia:** inspeção do estágio N não pode ser posterior ao início de um estágio seguinte.
 - **Inspeções:** ordem das duplicadas; status reprovado exige OP de reprocesso ou RNC.

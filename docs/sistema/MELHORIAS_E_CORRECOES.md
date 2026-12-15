@@ -331,6 +331,7 @@ Impacto médio · **Agora**
 **Decidir**
 - **Hoje:** "Nome comercial" é obrigatório e não tem efeito. "Convenção do nº de série", "exemplo" e "data de concessão ANVISA" também não são usados; a série é validada pelo código de referência do produto.
 - **Proposta:** remover esses campos ou passar a usar a convenção da Ficha como fonte da validação da série.
+- **Andamento (15/12/2026):** a série já é validada pela convenção da Ficha (com o código do produto de reserva e ressalva quando divergem). Restam "Nome comercial", "exemplo" e "data de concessão ANVISA".
 
 **D14 · Produto e Ficha em telas separadas, ligados por texto**
 **Migração**

@@ -21,7 +21,7 @@ Legenda:
 
 | Verificação | É NC quando… | É Ressalva quando… | Obs. |
 |---|---|---|---|
-| Nº de série — consistência e convenção | Série diverge entre OP / Etiqueta / FORM; série não extraída; **ou série fora da convenção da Ficha Mestre** | Série extraída de um único documento (não dá para cruzar) | *(alterado 22/07: fora da convenção era Ressalva, virou NC)* |
+| Nº de série — consistência e convenção | Série diverge entre OP / Etiqueta / FORM; série não extraída; **ou série fora da convenção da Ficha Mestre** | Série extraída de um único documento (não dá para cruzar) | *(alterado 22/07: fora da convenção era Ressalva, virou NC)*. Desde 15/12/2026 a convenção vem da **Ficha** (`Convenção do Nº de Série`); se vazia, vale o código de referência do produto. Se Ficha e produto divergirem, gera **Ressalva "cadastro divergente"** (documento "Ficha Mestre", não vai ao Slack) e uma série que segue o produto não vira NC. |
 | OP — número, origem e tipo | OP não identificada/parseada | — | — |
 | Cronologia de estágios da OP | — | — | Só informativo (Conforme) |
 | Cronologia coerente entre inspeções e operações | Inspeção começa antes de concluir o estágio anterior (incoerência) | — | — |
