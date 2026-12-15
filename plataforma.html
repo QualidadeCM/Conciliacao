@@ -17925,7 +17925,10 @@ ${parecer.parecer_tecnico ? `
         // Convenção + exemplo de série: vem da OP
         if (opData?.serie) {
           upd.exemplo_nro_serie = opData.serie;
-          const m = opData.serie.match(/^([A-Z]+)/);
+          // Prefixo = tudo antes de "AAAAMM-N", INCLUINDO dígitos (ex.: HIS66-202612-1 → HIS66;
+          // REC3UHD-202607-3 → REC3UHD). Antes pegava só as letras iniciais ("HIS").
+          const serieNorm = String(opData.serie).trim().toUpperCase();
+          const m = serieNorm.match(/^([A-Z][A-Z0-9]*?)-?\d{5,6}-?\d+$/) || serieNorm.match(/^([A-Z][A-Z0-9]*)-/);
           if (m) upd.convencao_nro_serie = `${m[1]}-AAAAMM-N`;
         }
         // Responsáveis e fabricante: vêm da etiqueta externa
