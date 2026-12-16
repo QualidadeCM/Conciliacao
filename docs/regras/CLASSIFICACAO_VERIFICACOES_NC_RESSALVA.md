@@ -100,6 +100,10 @@ diverge → o item é **NC**; se só houver campos de ressalva → **Ressalva**.
 
 ---
 
+## Como as NCs são contadas (desde 16/12/2026)
+
+Cada NC é **um tipo de erro em um documento** (OP, RC, etiqueta externa, cada etiqueta de acessório, FORM). Tipos diferentes no mesmo documento são NCs diferentes; o mesmo tipo repetido no mesmo documento é 1 NC com as ocorrências listadas; o mesmo fato visto por várias conferências é 1 NC (ex.: "etiqueta trocada" junta etiqueta ausente + etiqueta sem RC de item parecido; "código fora da Ficha" não repete a "etiqueta que não consta na RC"). Na etiqueta externa, os campos regulatórios divergentes formam 1 NC "Dados divergentes da Ficha". No lote do acessório, **a RC é a referência** (a NC vai para a etiqueta, com o lote da RC como registro correto). Detalhes e catálogo de tipos: `docs/sistema/MELHORIAS_E_CORRECOES.md` ("Modelo de NC por documento").
+
 ## Setor responsável, Slack e reanálises (regras vigentes desde 11/2026)
 
 **Setor responsável pelo apontamento**

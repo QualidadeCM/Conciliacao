@@ -57,6 +57,28 @@ Atalhos de teclado: `g d` Dashboard, `g a` Análise, `g h` Histórico,
 6. Com o parecer pronto, é possível: baixar o pacote completo (ZIP), enviar
    NC ao Slack, justificar ressalvas, ou navegar para a próxima/anterior
    análise do histórico sem sair da tela (setas do teclado).
+7. **Lote que já tem análise:** se a OP + série já foi analisada (com NC ou
+   ressalva), a plataforma pergunta como registrar a nova análise:
+   **Documentos corrigidos** (conta como correção) ou **Erro da plataforma**
+   (com motivo; não conta como NC nem correção). Ela fica ligada à análise
+   anterior, sem duplicar o lote.
+8. **Pacote que não foi para a rede:** se aparecer o aviso vermelho "O pacote
+   NÃO foi salvo na pasta da rede", o lote continua pendente. Confira o motivo,
+   feche o arquivo se estiver aberto em outro programa e clique em "Baixar
+   pacote" de novo.
+
+### Analisar várias pastas
+
+Em **Análise → Analisar várias pastas**, escolha a pasta-mãe (uma subpasta por
+OP). Confira a lista e clique em **Analisar N lote(s)**: os lotes são
+analisados um a um. Depois, **Ver parecer** abre cada um, com as setas de
+anterior/próximo para percorrer a fila.
+
+- Fechou a aba no meio? Selecione a mesma pasta-mãe: o que já foi analisado
+  aparece como "Já analisada" (com parecer) e o resto continua na fila.
+- **Análise retroativa** (para quem pode refazer análise): marque a opção para
+  registrar cada lote com a **data da conciliação** da OP, para lotes do
+  passado que não foram analisados na época.
 
 ---
 

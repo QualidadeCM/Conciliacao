@@ -117,7 +117,10 @@ Na migração, **tudo isso sai** e a autenticação passa a ser do SCM.
 - O sistema lê cada subpasta com a mesma classificação e as mesmas regras de pasta da análise individual e mostra uma tela de conferência: OP, série, documentos faltando, Ficha apta, e se o lote já existe no Histórico.
 - Pastas com documento obrigatório faltando (OP, RC ou etiqueta externa), sem Ficha apta ou com lote já analisado (ou repetido na fila) permanecem na lista com o aviso e **não são analisadas** (lote já analisado é pulado).
 - A execução é **uma pasta por vez**, pelo mesmo caminho da análise individual. Um erro não trava as demais; dá para parar após o lote atual e continuar. Cada lote analisado abre o parecer normal ("Ver parecer").
-- Tudo roda no navegador, sem tabela nova. A fila não é guardada: se a aba for fechada, as análises já concluídas ficam salvas e basta selecionar a pasta-mãe de novo (as concluídas são puladas).
+- **Etapa 2 (15/12/2026):** dentro do parecer aberto pela fila há navegação **anterior/próximo** entre os lotes da fila (analisados agora ou já existentes). Lotes "Já analisada" também têm "Ver parecer" (abre a análise vigente do banco).
+- **Retomar:** a fila não é guardada (sem armazenamento no navegador, pela regra da empresa). Se a aba for fechada, as análises já concluídas ficam salvas; selecionando a mesma pasta-mãe, elas aparecem como "Já analisada" (com parecer) e o restante continua na fila.
+- **Análise retroativa (15/12/2026):** opção "registrar com a data da conciliação", visível para quem pode refazer análise. Depois de salvar, a análise recebe `created_at` = data da conciliação lida da OP, às 12h de Brasília (`T15:00:00+00:00`). Se a data não for identificada, fica a de hoje e a linha avisa. Fica registrado no log.
+- Tudo roda no navegador, sem tabela nova.
 
 **b) Envio dos documentos**
 - A usuária arrasta a **pasta inteira da OP** ou envia arquivo por arquivo.
@@ -147,6 +150,8 @@ Na migração, **tudo isso sai** e a autenticação passa a ser do SCM.
 | `FICHA_MESTRE_AUSENTE` | O produto existe, mas não há Ficha para a derivação |
 | `FICHA_MESTRE_NAO_APTA` | A Ficha existe, mas não foi marcada como "revisada e apta" |
 | `ANALISE_DUPLICADA` | O lote já tem análise finalizada e a OP não está na fila do Sapiens |
+
+**Lote que já tem análise (15/12/2026):** se a OP + série já tem análise vigente (não conforme, com ressalva, ou finalizada com a OP na fila do Sapiens), a tela pergunta como registrar e grava a nova análise como **reanálise vinculada** à vigente (`analise_origem_id`), herdando `pasta_rede_path` e `data_ref_original`: "documentos corrigidos" (`reanalise_docs_corrigidos`, conta como correção) ou "erro da plataforma" (`erro_sistema`, motivo obrigatório, não conta). Antes disso, a tela criava uma segunda análise solta e o lote contava duas vezes.
 
 **e) Execução**
 1. O motor roda (seção 3).
@@ -181,7 +186,7 @@ Abre depois da análise e também a partir do Histórico e do Dashboard. Tem set
 | **Refazer — erro da plataforma** | Quando o apontamento foi erro de análise ou parametrização da plataforma (os documentos estavam certos). Refaz com os mesmos documentos em modo `erro_sistema`, com motivo obrigatório. O lote não conta como não conforme nem como corrigido. Também disponível em lote, na opção "Erro da plataforma" de "Reanalisar documentos corrigidos" |
 | **Enviar alerta ao Slack** | Monta, por setor, a mensagem com as NCs (editável antes do envio): calcula a reincidência de cada NC, menciona quem executou o Estágio 50 (Almoxarifado) ou o Estágio 60 (PCP) e separa "solicitação de correção" de "dúvida sobre a Ficha". Registra o envio para o acompanhamento de prazo (2.4 e) |
 | **Baixar FORM (Excel)** | Baixa o FORM preenchido |
-| **Baixar pacote** | Monta o ZIP: restaura os originais, converte o FORM para PDF, anota a OP e regenera o PDF sem as restrições do Sapiens (para assinar no Adobe), inclui RC, etiquetas, reprocesso, RNC e o Resumo da análise em PDF. **Grava descompactado na pasta da rede** (opcionalmente na subpasta do mês) e também guarda o ZIP no Storage |
+| **Baixar pacote** | Monta o ZIP: restaura os originais, converte o FORM para PDF, anota a OP e regenera o PDF sem as restrições do Sapiens (para assinar no Adobe), inclui RC, etiquetas, reprocesso, RNC e o Resumo da análise em PDF. **Grava descompactado na pasta da rede** (opcionalmente na subpasta do mês) e também guarda o ZIP no Storage. Se a pasta da rede estiver configurada e o salvamento falhar (15/12/2026): aviso fixo no parecer com o motivo, registro `falha_salvar_pacote` no log, cópia pelo navegador e o lote **continua pendente** (o ZIP não é marcado como baixado). No download em lote, a falha conta como falha e não baixa pelo navegador |
 | **Parecer em PDF** | Impressão com folha de estilo própria (A4) |
 
 ### 2.4 Histórico
@@ -374,6 +379,7 @@ O motor é o ativo mais valioso do sistema.
 ### 3.3 Verificações por camada
 
 **Camada 1 — consistência entre documentos**
+- **Consolidação das NCs (16/12/2026):** ao final da análise, cada apontamento recebe `tipo_nc` (código do catálogo), `tipo_nome`, `doc_chave` (op, rc, etx, eac, form, lote, cadastro), `doc_ref` (código do acessório) e `doc_rotulo`. Apontamentos com o mesmo documento + tipo viram **uma NC** (o texto junta as ocorrências e a lista fica em `ocorrencias`); "código fora da Ficha" some quando a mesma etiqueta já tem "não corresponde à RC"; "etiqueta ausente" + "etiqueta sem RC" de itens parecidos (mesmas palavras, ignorando números/unidades) viram **"etiqueta trocada"** (`etiqueta_remover` = código da etiqueta errada). Os códigos NC-xx/R-xx são renumerados. O resultado do lote não muda (vem do checklist). Requisito para o P&D: o modelo de NC = tipo × documento, com catálogo de tipos, está em `MELHORIAS_E_CORRECOES.md` ("Modelo de NC por documento").
 - **Série:** OP × etiqueta × FORM e convenção `PREFIXO-AAAAMM-N`. Desde 15/12/2026 o prefixo vem da **Convenção do Nº de Série da Ficha** (ex.: `HIS66-AAAAMM-N`); se a Ficha estiver vazia, usa o código de referência do produto (Catálogo). Se os dois divergirem, gera ressalva de cadastro divergente. O "Importar de documentos" preenche o prefixo completo, com dígitos.
 - **RC:** presente e da mesma OP.
 - **Cronologia:** inspeção do estágio N não pode ser posterior ao início de um estágio seguinte.

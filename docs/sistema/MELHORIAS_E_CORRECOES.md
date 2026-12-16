@@ -18,6 +18,48 @@ Itens marcados com (*) eu conferi diretamente no código. Os demais vieram da le
 
 ---
 
+## Situação em 15/12/2026 (revisão antes de subir para o SCM)
+
+**Já feito desde a primeira versão deste documento**
+
+| Ponto | Situação |
+|---|---|
+| G1 · Extração completa do Supabase | **Feito.** `backup-banco.js` descobre todas as tabelas, confere contagem com o banco, inclui usuários do login e o template do FORM; `pg_dump` do schema `public` e cópia do bucket `pacotes-analise`. Falta só o teste de restauração. |
+| G2 · Estrutura do banco real | **Feito.** `sql/backup/extrair-estrutura-banco.sql` e o `pg_dump`. |
+| C3 · Regra única de setor | **Parcial.** Motor, Slack individual/em lote e tempo de estágio já usam a mesma regra (etiqueta/RC/baixa de acessório = Almoxarifado; resto = PCP). Falta gravar o setor no apontamento e conferir o "Retorno das correções por setor". |
+| D13 · Convenção de série da Ficha | **Parcial.** A série é conferida pela convenção da Ficha (código do produto de reserva; ressalva quando divergem) e a importação de documentos preenche o prefixo completo. Restam "Nome comercial", "exemplo" e "data de concessão ANVISA". |
+| D10 · Coluna "Origem" do backup | Corrigido em 19/11/2026. |
+
+**Novidades (fora da lista original) já entregues:** reanálise por "erro da plataforma" (não conta NC nem correção), fila para analisar várias pastas (etapa 1), NF de venda nas exportações, itens da GQ fora do Slack, correção do falso "RC sem lote/série" e do FORM-GQ-0047 em branco.
+
+**Pontos novos encontrados (N)**
+
+**N1 · Pacote que não grava na rede cai no download do navegador sem deixar rastro**
+Impacto médio · Esforço P · **Feito em 15/12/2026**
+- **Hoje:** se o salvamento pelo serviço falha, o ZIP vai para a pasta Downloads e o caminho da rede não é gravado (caso da OP 8372). Só há um aviso na tela, que some.
+- **Proposta:** aviso fixo "NÃO foi salvo na rede", registro da falha no log e o lote continua "pendente".
+
+**N2 · Reanalisar pela tela Nova análise cria uma cadeia duplicada**
+Impacto alto · Esforço M · **Feito em 15/12/2026**
+- **Hoje:** para um lote com NC/ressalva já existente, "Analisar lote" cria uma análise nova sem vínculo com a anterior (caso da 8158: duas cadeias). Os indicadores contam o lote duas vezes.
+- **Proposta:** ao analisar OP + série que já existe, oferecer "Reanalisar" (vinculando à análise vigente) em vez de criar nova raiz. A fila de pastas já pula esses lotes.
+
+**N3 · "Baixar pendentes na pasta" só considera lotes conformes**
+**Não aplicar (decisão 15/12/2026):** é o comportamento desejado — só lotes conformes devem ser baixados.
+
+**N4 · Fila de várias pastas — etapa 2**
+Esforço M · **Feito em 15/12/2026**
+- Navegação anterior/próximo dentro do parecer aberto pela fila; lotes "Já analisada" abrem o parecer vigente; retomar = selecionar a mesma pasta-mãe (sem armazenamento no navegador).
+
+**N5 · Fichas com convenção de série cortada pela importação antiga**
+**Feito (dado corrigido em 15/12/2026).**
+
+**N6 · Ferramenta para análises retroativas**
+Esforço P · **Feito em 15/12/2026**
+- Opção "Análise retroativa" na fila de pastas (quem pode refazer análise): grava a análise com a data da conciliação lida da OP.
+
+---
+
 ## Resumo
 
 | Grupo | Pontos | O que é |
@@ -92,6 +134,25 @@ Impacto médio · Esforço P · **Decidir**
 Impacto médio · Esforço P · **Agora**
 - **Hoje:** código que não está na Ficha nem na RC gera dois NCs. Série divergente aparece em dois blocos. ANVISA ausente aparece em C2 e em C3. Isso infla a contagem de NCs nos indicadores.
 - **Proposta:** cada erro gera um único apontamento.
+- **Evolução decidida em 16/12/2026 — modelo "NC = tipo de erro × documento":** ver a seção "Modelo de NC por documento" abaixo.
+
+**Modelo de NC por documento (decidido em 16/12/2026)**
+
+Caso que originou: OP 8332 — a etiqueta da Fonte 12V (DIV0061) foi anexada no lugar da 24V (DIV0046) e gerou 3 NCs (etiqueta ausente, etiqueta sem RC, código fora da Ficha) para um único erro físico.
+
+Regras:
+1. Toda NC pertence a um **documento** — o que precisa ser corrigido: OP, RC, etiqueta externa, cada etiqueta de acessório (por código) ou FORM.
+2. **Tipos diferentes** no mesmo documento = NCs diferentes (ex.: OP com cronologia incoerente e com código de barras = 2 NCs).
+3. **Mesmo tipo** no mesmo documento = **1 NC** com as ocorrências listadas (decisão 1).
+4. O **mesmo fato** visto por várias conferências = 1 NC (ex.: etiqueta sem RC + código fora da Ficha; etiqueta ausente + etiqueta sobrando de item parecido = **"etiqueta trocada"**).
+5. Divergência entre documentos: a NC vai para o documento errado segundo a referência — série: OP; data de fabricação: emissão da OP; dados regulatórios: Ficha; etiqueta × RC: RC; **lote do acessório: RC** (decisão 3).
+6. Problema de cadastro (Ficha/Catálogo) não é NC do lote: ressalva da GQ, fora do Slack.
+7. Ressalvas seguem o mesmo modelo (decisão 4).
+8. Etiqueta externa: campos regulatórios divergentes (nome, modelo, fabricante, CNPJ, endereço, telefone, RT, CREA, Responsável Legal, ANVISA) = **1 NC "Dados divergentes da Ficha"** listando os campos (decisão 2).
+
+Catálogo de tipos (código gravado no apontamento — `tipo_nc`): OP (ausente, código do produto, série, código de barras, tempo de estágio, cronologia, inspeção fora de ordem, inspeção obrigatória ausente, reprovada sem reprocesso, aptidão do inspetor, medição fora da faixa, data da conciliação) · RC (ausente, de outra OP, acessório obrigatório sem baixa, mais de uma variante, acessório sem lote, componente não conforme) · Etiqueta externa (série, dados divergentes, data de fabricação, validade) · Etiqueta de acessório (ausente, não corresponde à RC, código fora da Ficha, trocada, lote divergente da RC, descrição × código, fabricante/fornecedor, validade estéril, data de fabricação Confiance, campo em branco) · FORM (série, revisão, data, cópia controlada) · Lote (série não identificada/divergente) · Cadastro (produto, derivação, série, inspeção não prevista, inspetor não cadastrado).
+
+Indicadores: NC = (documento, tipo). A categoria do Pareto vem do tipo gravado; análises antigas (sem `tipo_nc`) continuam classificadas pelo texto, sem alterar os dados gravados.
 
 **A10 · FORM virtual "confere consigo mesmo"; revisão fixa no código**
 Impacto médio · Esforço P · **Agora**

@@ -1374,6 +1374,56 @@
       { nome: 'Documento ausente/ilegível', re: /ausente|n[ãa]o anexad|n[ãa]o p[ôo]de ser parse|n[ãa]o parse[áa]vel|n[ãa]o extra[íi]d/i },
       { nome: 'Inspeção/Medição',   re: /inspe[çc][ãa]o|medi[çc]/i },
     ];
+    // ---- Catálogo de tipos de NC (modelo "NC = tipo × documento", 16/12/2026) ----
+    // Cada apontamento novo grava tipo_nc (chave abaixo). doc = documento que precisa ser
+    // corrigido; cat = categoria usada nos indicadores (null → classifica pelo texto, ex.:
+    // "Dados divergentes" usa o campo citado: CNPJ, Telefone…).
+    const TIPOS_NC = {
+      'OP-AUSENTE':      { doc: 'op', nome: 'OP ausente ou ilegível',                 cat: 'Documento ausente/ilegível' },
+      'OP-CODIGO':       { doc: 'op', nome: 'Código do produto diferente da Ficha',   cat: 'Derivação/identificação do produto' },
+      'OP-SERIE':        { doc: 'op', nome: 'Nº de série fora da convenção',          cat: 'Nº de série' },
+      'OP-BARRAS':       { doc: 'op', nome: 'Apontamento manual (código de barras)',  cat: 'Apontamento manual (código de barras)' },
+      'OP-TEMPO':        { doc: 'op', nome: 'Tempo de estágio fora da faixa',         cat: 'Tempo de estágio' },
+      'OP-CRONO':        { doc: 'op', nome: 'Cronologia incoerente',                  cat: 'Cronologia incoerente' },
+      'OP-INSP-ORDEM':   { doc: 'op', nome: 'Inspeção duplicada fora de ordem',       cat: 'Inspeção/Medição' },
+      'OP-INSP-AUSENTE': { doc: 'op', nome: 'Inspeção obrigatória ausente',           cat: 'Inspeção/Medição' },
+      'OP-REPROVADA':    { doc: 'op', nome: 'Inspeção reprovada sem reprocesso',      cat: 'Reprovação em inspeção' },
+      'OP-APTIDAO':      { doc: 'op', nome: 'Inspetor fora da aptidão',               cat: null },
+      'OP-MEDICAO':      { doc: 'op', nome: 'Medição fora da faixa',                  cat: 'Inspeção/Medição' },
+      'OP-DATACONC':     { doc: 'op', nome: 'Data da conciliação não identificada',   cat: 'Data' },
+      'OP-OUTRO':        { doc: 'op', nome: 'Outro erro na OP',                       cat: null },
+      'RC-AUSENTE':      { doc: 'rc', nome: 'RC ausente ou ilegível',                 cat: 'Documento ausente/ilegível' },
+      'RC-OP':           { doc: 'rc', nome: 'RC de outra OP / OP não identificada',   cat: 'Componente/RC' },
+      'RC-BAIXA':        { doc: 'rc', nome: 'Acessório obrigatório sem baixa na RC',  cat: 'Acessório' },
+      'RC-VARIANTES':    { doc: 'rc', nome: 'Mais de uma variante do grupo alternativo', cat: 'Acessório' },
+      'RC-SEMLOTE':      { doc: 'rc', nome: 'Acessório sem lote/série na RC',         cat: 'Lote/Código' },
+      'RC-COMPNC':       { doc: 'rc', nome: 'Componente não conforme',                cat: 'Componente/RC' },
+      'ETX-SERIE':       { doc: 'etx', nome: 'Nº de série',                           cat: 'Nº de série' },
+      'ETX-DADOS':       { doc: 'etx', nome: 'Dados divergentes da Ficha',            cat: null },
+      'ETX-DATAFAB':     { doc: 'etx', nome: 'Data de fabricação',                    cat: 'Data' },
+      'ETX-VALIDADE':    { doc: 'etx', nome: 'Validade',                              cat: 'Validade' },
+      'EAC-AUSENTE':     { doc: 'eac', nome: 'Etiqueta ausente',                      cat: 'Acessório' },
+      'EAC-SEMRC':       { doc: 'eac', nome: 'Etiqueta não corresponde à RC',         cat: 'Acessório' },
+      'EAC-FICHA':       { doc: 'eac', nome: 'Código não cadastrado na Ficha',        cat: 'Acessório' },
+      'EAC-TROCADA':     { doc: 'eac', nome: 'Etiqueta trocada',                      cat: 'Acessório' },
+      'EAC-LOTE':        { doc: 'eac', nome: 'Lote/série divergente da RC',           cat: 'Lote/Código' },
+      'EAC-DESCRICAO':   { doc: 'eac', nome: 'Descrição × código',                    cat: 'Lote/Código' },
+      'EAC-FABRICANTE':  { doc: 'eac', nome: 'Fabricante/Fornecedor',                 cat: 'Fabricante' },
+      'EAC-VALIDADE':    { doc: 'eac', nome: 'Validade (estéril)',                    cat: 'Validade' },
+      'EAC-DATAFAB':     { doc: 'eac', nome: 'Data de fabricação',                    cat: 'Data' },
+      'EAC-BRANCO':      { doc: 'eac', nome: 'Campo em branco ou ilegível',           cat: null },
+      'FORM-SERIE':      { doc: 'form', nome: 'Nº de série',                          cat: 'Nº de série' },
+      'FORM-REVISAO':    { doc: 'form', nome: 'Revisão do FORM',                      cat: 'Cópia/revisão do FORM' },
+      'FORM-DATA':       { doc: 'form', nome: 'Data da conciliação divergente',       cat: 'Data' },
+      'FORM-COPIA':      { doc: 'form', nome: 'Cópia controlada',                     cat: 'Cópia/revisão do FORM' },
+      'LOTE-SERIE':      { doc: 'lote', nome: 'Nº de série não identificado/divergente', cat: 'Nº de série' },
+      'CAD-PRODUTO':     { doc: 'cadastro', nome: 'Produto não identificado',         cat: 'Derivação/identificação do produto' },
+      'CAD-DERIVACAO':   { doc: 'cadastro', nome: 'Derivação sem Ficha Mestre',       cat: 'Derivação/identificação do produto' },
+      'CAD-SERIE':       { doc: 'cadastro', nome: 'Cadastro divergente (série)',      cat: null },
+      'CAD-INSPECAO':    { doc: 'cadastro', nome: 'Inspeção não prevista na Ficha',   cat: null },
+      'CAD-INSPETOR':    { doc: 'cadastro', nome: 'Inspetor não cadastrado',          cat: null },
+    };
+    const ROTULO_DOC_NC = { op: 'OP', rc: 'RC', etx: 'Etiqueta externa', eac: 'Etiqueta de acessório', form: 'FORM-GQ-0047', lote: 'Documentos do lote', cadastro: 'Cadastro (Ficha/Catálogo)' };
     // Aptidão de operador/inspetor não é tratada como NC — fora das contagens de erro.
     const ehErroOperador = (ap) => /aptid[ãa]o|n[ãa]o consta apto|operador n[ãa]o autorizado|inspetor n[ãa]o autorizado|quadro de operadores/i.test((ap?.descricao || '') + ' ' + (ap?.documento_afetado || ''));
     // Análises MANUAIS gravam o TIPO de erro no lugar do documento (ex.:
@@ -1403,6 +1453,14 @@
       for (const cat of CATEGORIAS_ERRO) { if (cat.re.test(txt)) return cat.nome; }
       const doc = String(documento || '').trim();
       return doc || 'Outros';
+    };
+    // Categoria de um apontamento: pelo tipo gravado (análises desde 16/12/2026) ou, nas
+    // antigas e nos tipos sem categoria fixa, pelo texto (1ª ocorrência, se consolidado).
+    const categoriaDoAp = (ap) => {
+      const t = ap && ap.tipo_nc && TIPOS_NC[ap.tipo_nc];
+      if (t && t.cat) return t.cat;
+      const desc = (ap && Array.isArray(ap.ocorrencias) && ap.ocorrencias.length) ? ap.ocorrencias[0] : ap?.descricao;
+      return categoriaDoTexto(desc, ap?.documento_afetado);
     };
     // Setor dono da NC (decisões 09/10 e 25/11/2026): etiquetas, RC e lote/código de
     // acessório (RC × etiqueta) → Almoxarifado; tempo dos Estágios 5/50 vem marcado no
@@ -1707,7 +1765,7 @@
           if (!operador && est !== 60) { operador = executor(ncAnalise, 60); estAtrib = 60; }
           const insp = inspetorResponsavel(ap, ncAnalise); // cronologia → inspetor
           if (insp) { operador = insp.nome || 'Inspetor não identificado'; estAtrib = insp.estagio; }
-          const doc = rotuloDocApontamento(ap), cat = categoriaDoTexto(ap.descricao, ap.documento_afetado);
+          const doc = rotuloDocApontamento(ap), cat = categoriaDoAp(ap);
           ncRegs.push({ lote, mes: lote.mes, ini: lote.ini, equip: lote.equip, aberto, setor: setorDoApontamento(ap), onde: ondeDoApontamento(ap).lbl,
             doc, cat, tipo: cat === doc ? doc : `${doc} · ${cat}`, desc: String(ap.descricao || '').replace(/\s+/g, ' ').trim(),
             operador: operador || 'Não identificado', estagio: operador ? estAtrib : null });
@@ -2478,7 +2536,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         for (const ap of aps) {
           if (ap.severidade !== 'nao_conforme') continue; // só NC — ressalvas fora das contagens
           if (ehErroOperador(ap)) continue; // aptidão de operador não conta como erro
-          const cat = categoriaDoTexto(ap.descricao, ap.documento_afetado);
+          const cat = categoriaDoAp(ap);
           const bucket = classificarDocApontamento(ap); // op|rc|etx|eac|outros
           const alvos = tiposErroPorDoc[bucket] ? ['todos', bucket] : ['todos'];
           for (const b of alvos) {
@@ -2543,7 +2601,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         for (const ap of (aps || [])) {
           if (ap.severidade !== 'nao_conforme') continue; // só NC — ressalvas fora das contagens
           if (ehErroOperador(ap)) continue; // aptidão de operador não conta como erro
-          set.add(categoriaDoTexto(ap.descricao, ap.documento_afetado));
+          set.add(categoriaDoAp(ap));
         }
         return [...set];
       };
@@ -2632,7 +2690,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             const _txtAp = (ap.descricao || '') + ' ' + (ap.documento_afetado || '');
             // Aptidão de operador/inspetor não é mais tratada como NC — fora da reincidência.
             if (/aptid[ãa]o|n[ãa]o consta apto|operador n[ãa]o autorizado|inspetor n[ãa]o autorizado|quadro de operadores/i.test(_txtAp)) continue;
-            const cat = categoriaDoTexto(ap.descricao, ap.documento_afetado);
+            const cat = categoriaDoAp(ap);
             const alvo = extrairAlvoErro(ap.descricao, ap.documento_afetado);
             const chave = chaveReincidencia(cat, equip, alvo);
             chavesA.add(chave);
@@ -2774,7 +2832,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         });
 
         // Causas (Pareto) — 1 contagem por lote e por causa.
-        const causasDe = (l) => [...new Set(l.ncAps.map((ap) => categoriaDoTexto(ap.descricao, ap.documento_afetado)))];
+        const causasDe = (l) => [...new Set(l.ncAps.map((ap) => categoriaDoAp(ap)))];
         const contaCausas = (ls) => { const m = {}; for (const l of ls) if (l.falhou) for (const c of causasDe(l)) m[c] = (m[c] || 0) + 1; return m; };
         const causasPer = contaCausas(lotesPer);
         const pareto = Object.entries(causasPer).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
@@ -2870,7 +2928,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             if (!operador && est !== 60) { operador = executorDoEstagio(l.ncAnalise, 60); estAtrib = 60; }
             const insp = inspetorResponsavel(ap, l.ncAnalise); // cronologia → inspetor
             if (insp) { operador = insp.nome || 'Inspetor não identificado'; estAtrib = insp.estagio; }
-            const doc = docRotulo(ap), cat = categoriaDoTexto(ap.descricao, ap.documento_afetado);
+            const doc = docRotulo(ap), cat = categoriaDoAp(ap);
             ncRegs.push({
               lote: l, mes: l.mes, ini: l.ini, equip: l.equip, aberto: l.aberto,
               setor: setorDoAp(ap), onde: ondeDoAp(ap).lbl,
@@ -2901,7 +2959,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             const aps = l.falhou ? l.ncAps.filter(okAp) : [];
             const e = eq.get(l.equip) || { equip: l.equip, n: 0, f: 0 }; e.n++; if (aps.length) e.f++; eq.set(l.equip, e);
             if (!aps.length) continue;
-            for (const c of new Set(aps.map((ap) => categoriaDoTexto(ap.descricao, ap.documento_afetado)))) causas[c] = (causas[c] || 0) + 1;
+            for (const c of new Set(aps.map((ap) => categoriaDoAp(ap)))) causas[c] = (causas[c] || 0) + 1;
             const vistos = new Set();
             for (const ap of aps) {
               const sAp = setorDoAp(ap), o = ondeDoAp(ap), k = `${sAp}|${o.k}`;
@@ -6722,6 +6780,188 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       return m ? `${m[3]}/${m[2]}/${m[1]}` : String(s == null ? '' : s);
     }
 
+    /* ====================================================================
+       CONSOLIDAÇÃO DAS NÃO CONFORMIDADES — modelo "NC = tipo × documento"
+       (decidido com a GQ em 16/12/2026). As conferências continuam as mesmas;
+       aqui cada apontamento ganha tipo + documento e:
+         • mesmo documento + mesmo tipo  → 1 NC (ocorrências listadas);
+         • "código fora da Ficha" some se a mesma etiqueta já "não corresponde à RC";
+         • etiqueta ausente + etiqueta sem RC de itens parecidos → "etiqueta trocada".
+       O resultado do lote NÃO muda (vem do checklist das camadas).
+       ==================================================================== */
+    function classificarTipoNC(ap) {
+      if (ap.tipo_nc && TIPOS_NC[ap.tipo_nc]) return ap.tipo_nc;
+      const doc = String(ap.documento_afetado || '').trim();
+      const d = String(ap.descricao || '');
+      const t = (re) => re.test(d);
+      if (/^Ficha Mestre$/i.test(doc)) return t(/Conven[çc][ãa]o do N/i) ? 'CAD-SERIE' : 'CAD-INSPECAO';
+      if (doc === 'OP × Catálogo de Produtos') return 'CAD-DERIVACAO';
+      if (doc === 'Documentos do lote') return t(/identificar o produto/i) ? 'CAD-PRODUTO' : 'LOTE-SERIE';
+      if (doc === 'OP × Etiqueta × FORM') return 'LOTE-SERIE';
+      if (doc === 'OP × Ficha Mestre') return t(/C[óo]digo Sapiens da OP/i) ? 'OP-CODIGO' : 'OP-INSP-AUSENTE';
+      if (doc === 'OP × FORM-GQ-0047') return 'FORM-DATA';
+      if (/^FORM/i.test(doc)) return t(/s[ée]rie/i) ? 'FORM-SERIE' : t(/c[óo]pia controlada/i) ? 'FORM-COPIA' : 'FORM-REVISAO';
+      if (doc === 'OP') {
+        if (t(/n[ãa]o anexada ou n[ãa]o p[ôo]de ser parseada/i)) return 'OP-AUSENTE';
+        if (t(/c[óo]digos de barras de apontamento manual/i)) return 'OP-BARRAS';
+        if (t(/^Cronologia incoerente/i)) return 'OP-CRONO';
+        if (t(/duplicadas fora de ordem/i)) return 'OP-INSP-ORDEM';
+        if (t(/tempo esperado/i)) return 'OP-TEMPO';
+        if (t(/fora da aptid|n[ãa]o autorizado/i)) return 'OP-APTIDAO';
+        if (t(/Inspetor n[ãa]o cadastrado/i)) return 'CAD-INSPETOR';
+        if (t(/reprova/i)) return 'OP-REPROVADA';
+        if (t(/Medi[çc][õo]es/i)) return 'OP-MEDICAO';
+        if (t(/Data da concilia/i)) return 'OP-DATACONC';
+        if (t(/s[ée]rie/i)) return 'OP-SERIE';
+        return 'OP-OUTRO';
+      }
+      if (doc === 'RC') return t(/ausente ou n[ãa]o parse/i) ? 'RC-AUSENTE' : t(/componente\(s\) "N[ãa]o Conforme"/i) ? 'RC-COMPNC' : 'RC-OP';
+      if (doc === 'RC × Ficha Mestre') return t(/variantes presentes/i) ? 'RC-VARIANTES' : 'RC-BAIXA';
+      if (doc === 'RC × Etiqueta Acessório') return t(/sem n[úu]mero de lote/i) ? 'RC-SEMLOTE' : 'EAC-LOTE';
+      if (doc === 'Etiqueta Acessório × Análise') return 'EAC-AUSENTE';
+      if (doc === 'Etiqueta Acessório × RC') return 'EAC-SEMRC';
+      if (doc === 'Etiqueta Acessório × Ficha') return t(/Fabricante\/Fornecedor/i) ? 'EAC-FABRICANTE' : t(/n[ãa]o est[áa] cadastrado como acess[óo]rio/i) ? 'EAC-FICHA' : 'EAC-DESCRICAO';
+      if (doc === 'Etiqueta Acessório × Conciliação') return 'EAC-VALIDADE';
+      if (doc === 'Etiqueta Acessório') return t(/data de fabrica/i) ? 'EAC-DATAFAB' : 'EAC-BRANCO';
+      if (doc === 'Etiqueta Externa') {
+        if (t(/s[ée]rie/i)) return 'ETX-SERIE';
+        if (t(/Data de fabrica/i)) return 'ETX-DATAFAB';
+        if (t(/^Validade/i)) return 'ETX-VALIDADE';
+        return 'ETX-DADOS';
+      }
+      // Rótulos antigos (ex.: "Etiqueta × OP — Número de série divergente").
+      if (/etiqueta/i.test(doc) && !/acess/i.test(doc) && t(/s[ée]rie/i)) return 'ETX-SERIE';
+      return null;
+    }
+
+    // Código Sapiens do acessório citado no apontamento (ex.: "(DIV0046)" ou "código DIV0061").
+    function codigoAcessorioDoAp(ap) {
+      if (ap.acessorio?.codigo) return ap.acessorio.codigo;
+      const d = String(ap.descricao || '');
+      const m = d.match(/\(\s*([A-Z]{2,5}\d{3,6}[A-Z]?)\s*\)/) || d.match(/c[óo]digo\s+([A-Z]{2,5}\d{3,6}[A-Z]?)\b/i);
+      if (m) return m[1].toUpperCase();
+      const g = d.match(/Grupo alternativo "([^"]+)"/i);
+      return g ? `grupo:${g[1]}` : '';
+    }
+    // Nome do acessório citado (para o rótulo do documento).
+    function nomeAcessorioDoAp(ap, codigo) {
+      if (ap.acessorio?.descricao) return ap.acessorio.descricao;
+      if (!codigo) return '';
+      if (codigo.startsWith('grupo:')) return `grupo ${codigo.slice(6)}`;
+      const d = String(ap.descricao || '');
+      const m = d.match(new RegExp(`([^()"]{2,90}?)"?\\s*\\(\\s*${codigo}\\s*\\)`));
+      if (!m) return '';
+      return m[1].replace(/^.*?\bacess[óo]rio\s+(obrigat[óo]rio\s+|est[ée]ril\s+)?"?/i, '').replace(/^.*?etiqueta\s+"?/i, '').trim();
+    }
+
+    // Palavras "de conteúdo" de uma descrição de acessório, sem números/unidades
+    // (12V, 24V, 15 mm…) — para reconhecer que duas etiquetas são do mesmo tipo de item.
+    function palavrasAcessorio(desc) {
+      const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'com', 'e', 'em', 'a', 'o', 'padrao']);
+      return new Set(String(desc || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+        .split(/[^a-z0-9]+/).filter((w) => w && !/\d/.test(w) && w.length > 1 && !PARADAS.has(w) && !['v', 'mm', 'cm', 'm', 'w', 'hz'].includes(w)));
+    }
+    function similaridadeAcessorio(a, b) {
+      const A = palavrasAcessorio(a), B = palavrasAcessorio(b);
+      if (!A.size || !B.size) return 0;
+      const comuns = [...A].filter((w) => B.has(w)).length;
+      const jac = comuns / (A.size + B.size - comuns);
+      if (comuns >= 2 && jac >= 0.5) return jac;
+      if (A.size === 1 && B.size === 1 && comuns === 1) return 1;
+      return 0;
+    }
+
+    function consolidarApontamentos(lista) {
+      // 1) Tipo e documento de cada apontamento
+      let aps = (lista || []).map((ap) => {
+        const tipo = classificarTipoNC(ap);
+        const info = tipo ? TIPOS_NC[tipo] : null;
+        const docChave = info ? info.doc : 'outros';
+        const ref = docChave === 'eac' ? codigoAcessorioDoAp(ap) : '';
+        const nomeAc = docChave === 'eac' ? nomeAcessorioDoAp(ap, ref) : '';
+        const rotulo = docChave === 'eac'
+          ? `Etiqueta de acessório — ${nomeAc ? nomeAc + ' ' : ''}${ref && !ref.startsWith('grupo:') ? `(${ref})` : ''}`.trim()
+          : (ROTULO_DOC_NC[docChave] || ap.documento_afetado || 'Documento');
+        return { ...ap, tipo_nc: tipo || 'OUTRO', tipo_nome: info ? info.nome : (ap.documento_afetado || 'Outro'), doc_chave: docChave, doc_ref: ref, doc_rotulo: rotulo };
+      });
+
+      // 2) Mesmo fato visto duas vezes: "código fora da Ficha" quando a MESMA etiqueta
+      //    já "não corresponde à RC" (o texto desta já diz que o código não está na Ficha).
+      const semRCcods = new Set(aps.filter((a) => a.tipo_nc === 'EAC-SEMRC').map((a) => a.doc_ref));
+      aps = aps.filter((a) => !(a.tipo_nc === 'EAC-FICHA' && semRCcods.has(a.doc_ref)));
+
+      // 3) Etiqueta trocada: acessório da RC SEM etiqueta + etiqueta SEM RC de item parecido.
+      const ausentes = aps.filter((a) => a.tipo_nc === 'EAC-AUSENTE' && a.acessorio);
+      const sobrando = aps.filter((a) => a.tipo_nc === 'EAC-SEMRC' && a.acessorio);
+      const pares = [];
+      for (const s of sobrando) for (const a of ausentes) {
+        const sc = similaridadeAcessorio(a.acessorio.descricao, s.acessorio.descricao);
+        if (sc > 0) pares.push({ a, s, sc });
+      }
+      pares.sort((x, y) => y.sc - x.sc);
+      const usados = new Set();
+      const trocadas = [];
+      for (const { a, s } of pares) {
+        if (usados.has(a) || usados.has(s)) continue;
+        usados.add(a); usados.add(s);
+        const ca = a.acessorio, cs = s.acessorio;
+        trocadas.push({
+          codigo: '', severidade: 'nao_conforme', camada: 1,
+          documento_afetado: 'Etiqueta Acessório × RC',
+          // O código da RC vem PRIMEIRO: é o que a tela de correção usa para anexar a etiqueta certa.
+          descricao: `Etiqueta trocada: a RC traz "${ca.descricao}" (${ca.codigo}), que ficou sem etiqueta, mas a pasta tem a etiqueta de "${cs.descricao}" (${cs.codigo}), que não consta na RC.`,
+          recomendacao: `Anexar a etiqueta de "${ca.descricao}" (${ca.codigo}) e remover a de "${cs.descricao}" (${cs.codigo}). Se o item embalado foi mesmo o ${cs.codigo}, corrigir a baixa na RC.`,
+          referencia_normativa: 'ISO 13485 §7.5.9 (rastreabilidade)',
+          tipo_nc: 'EAC-TROCADA', tipo_nome: TIPOS_NC['EAC-TROCADA'].nome, doc_chave: 'eac', doc_ref: ca.codigo,
+          doc_rotulo: `Etiqueta de acessório — ${ca.descricao} (${ca.codigo})`,
+          acessorio: ca, etiqueta_remover: cs.codigo,
+          ocorrencias: [a.descricao, s.descricao],
+          ...(a.setor_responsavel ? { setor_responsavel: a.setor_responsavel } : {}),
+        });
+      }
+      if (trocadas.length) {
+        // Entra no lugar da etiqueta ausente (mantém a ordem dos apontamentos).
+        const saida = [];
+        for (const ap of aps) {
+          if (!usados.has(ap)) { saida.push(ap); continue; }
+          const t = trocadas.find((x) => x.doc_ref === ap.acessorio?.codigo && ap.tipo_nc === 'EAC-AUSENTE');
+          if (t) saida.push(t);
+        }
+        aps = saida;
+      }
+
+      // 4) Mesmo documento + mesmo tipo → 1 NC, com as ocorrências.
+      const grupos = new Map();
+      for (const ap of aps) {
+        const chave = `${ap.doc_chave}|${ap.doc_ref}|${ap.tipo_nc}`;
+        if (!grupos.has(chave)) grupos.set(chave, []);
+        grupos.get(chave).push(ap);
+      }
+      const final = [];
+      for (const grupo of grupos.values()) {
+        if (grupo.length === 1) { final.push(grupo[0]); continue; }
+        const base = { ...grupo[0] };
+        const ocorr = [];
+        for (const g of grupo) for (const o of (g.ocorrencias || [g.descricao])) if (o && !ocorr.includes(o)) ocorr.push(o);
+        base.ocorrencias = ocorr;
+        base.descricao = ocorr.join(' | ');
+        base.recomendacao = [...new Set(grupo.map((g) => g.recomendacao).filter(Boolean))].join(' ');
+        base.severidade = grupo.some((g) => g.severidade === 'nao_conforme') ? 'nao_conforme' : grupo[0].severidade;
+        const uniao = (k) => { const v = [...new Set(grupo.flatMap((g) => g[k] || []))]; if (v.length) base[k] = v; };
+        uniao('estagios'); uniao('inspecoes');
+        const ops = grupo.flatMap((g) => g.operacoes_flag || []); if (ops.length) base.operacoes_flag = ops;
+        // "Registro correto" só faz sentido quando é um valor só.
+        const sugs = [...new Set(grupo.map((g) => g.sugestao_correto).filter(Boolean))];
+        if (sugs.length === 1) base.sugestao_correto = sugs[0]; else delete base.sugestao_correto;
+        final.push(base);
+      }
+
+      // 5) Renumera NC-xx / R-xx na ordem final.
+      let nNC = 0, nR = 0;
+      for (const ap of final) ap.codigo = ap.severidade === 'nao_conforme' ? `NC-${String(++nNC).padStart(2, '0')}` : `R-${String(++nR).padStart(2, '0')}`;
+      return final;
+    }
+
     function analisarConciliacao({ docs, produto, identificacao, corpus, formApprovalDate, opReprocessoAnexado = false, rncAnexado = false, operadores = [], temposEstagio = [] }) {
       const op = docs.op, et = docs.etiqueta, rc = docs.rc;
       const etAcs = docs.etAcessorios || [];
@@ -6797,6 +7037,10 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         if (extra && extra.inspetorResponsavel) ap.inspetor_responsavel = String(extra.inspetorResponsavel);
         if (extra && extra.estagioInspecao != null) ap.estagio_inspecao = Number(extra.estagioInspecao);
         if (extra && extra.inspecaoNum != null) ap.inspecao_num = String(extra.inspecaoNum);
+        // Modelo "NC = tipo × documento" (16/12/2026): tipo explícito (opcional — senão é
+        // classificado na consolidação) e o acessório envolvido (para "etiqueta trocada").
+        if (extra && extra.tipo) ap.tipo_nc = String(extra.tipo);
+        if (extra && extra.acessorio && extra.acessorio.codigo) ap.acessorio = { codigo: String(extra.acessorio.codigo), descricao: String(extra.acessorio.descricao || '') };
         apontamentos.push(ap);
       };
       // Rótulo amigável de um estágio a partir do número (usa a lista de estágios variáveis).
@@ -6991,7 +7235,8 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             apontar('nao_conforme', 2, 'Etiqueta Acessório × Análise',
               `Etiqueta ausente para o acessório ${a.descricao} (${a.codigoSapiens}), que consta na RC. Sem a etiqueta anexada, o agente não consegue confrontar dados de fabricante, CNPJ, validade e lote.`,
               'Anexar a etiqueta deste acessório e refazer a análise.',
-              'ISO 13485 §7.5.9 (rastreabilidade)');
+              'ISO 13485 §7.5.9 (rastreabilidade)',
+              { tipo: 'EAC-AUSENTE', acessorio: { codigo: a.codigoSapiens, descricao: a.descricao } });
           }
         }
 
@@ -7005,7 +7250,8 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             apontar('nao_conforme', 2, 'Etiqueta Acessório × Análise',
               `Etiqueta ausente para o acessório obrigatório ${a.descricao} (${a.codigoSapiens}), que sai na NF de venda.`,
               'Anexar a etiqueta deste acessório para conferência contra a Ficha Mestre e refazer a análise.',
-              'ISO 13485 §7.5.9');
+              'ISO 13485 §7.5.9',
+              { tipo: 'EAC-AUSENTE', acessorio: { codigo: a.codigoSapiens, descricao: a.descricao } });
           }
         }
 
@@ -7020,7 +7266,8 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             apontar('nao_conforme', 1, 'Etiqueta Acessório × RC',
               `Foi submetida a etiqueta do acessório "${e.descricao}" (${e.codigo}), mas esse código NÃO consta na RC e o acessório não sai na NF de venda${e.cadastrado ? '' : ' (código nem sequer está cadastrado na Ficha deste produto)'}. Ou o acessório não foi batido na RC, ou a etiqueta foi anexada por engano na pasta da OP.`,
               'Se o acessório faz parte do lote, incluí-lo na RC e refazer a análise; se foi anexada por engano, usar o botão "Remover etiqueta" e refazer; se puder sair na NF, marcar essa opção na Ficha Mestre.',
-              'ISO 13485 §7.5.9 (rastreabilidade)');
+              'ISO 13485 §7.5.9 (rastreabilidade)',
+              { tipo: 'EAC-SEMRC', acessorio: { codigo: e.codigo, descricao: e.descricao } });
           }
         }
 
@@ -7245,8 +7492,10 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
               for (const d of discrepanciasDet) {
                 apontar('nao_conforme', 1, 'RC × Etiqueta Acessório',
                   `Lote/série do acessório ${d.descricao} (${d.codigoSapiens}) diverge entre RC e etiqueta: RC="${d.loteRC}" × Etiqueta="${d.loteEtq}".`,
-                  'Corrigir o documento com a informação incorreta. Possível troca acidental ou erro de impressão da etiqueta.',
-                  'ISO 13485 §7.5.9');
+                  // A RC é a referência do lote do acessório (decisão da GQ, 16/12/2026).
+                  `A RC é a referência: substituir a etiqueta por uma com o lote/série "${d.loteRC}" (provável troca de etiqueta ou erro de impressão). Se o item embalado for mesmo o lote "${d.loteEtq}", corrigir a baixa na RC.`,
+                  'ISO 13485 §7.5.9',
+                  { tipo: 'EAC-LOTE', acessorio: { codigo: d.codigoSapiens, descricao: d.descricao }, sugestaoCorreto: d.loteRC });
               }
             }
 
@@ -8276,6 +8525,14 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       else if (ncMenor > 0) resultado_geral = 'ressalva';
       else resultado_geral = 'conforme';
 
+      // ============ Consolidação das NCs (modelo tipo × documento, 16/12/2026) ============
+      // As contagens do texto passam a ser as das NCs consolidadas (o que a GQ vê e corrige);
+      // o resultado do lote continua vindo do checklist (ncMaior/ncMenor).
+      const apontamentosFinal = consolidarApontamentos(apontamentos);
+      const qtdNC = apontamentosFinal.filter((a) => a.severidade === 'nao_conforme').length || ncMaior;
+      const qtdRes = apontamentosFinal.filter((a) => a.severidade === 'ressalva').length || ncMenor;
+      const qtdDocsNC = new Set(apontamentosFinal.filter((a) => a.severidade === 'nao_conforme').map((a) => `${a.doc_chave}|${a.doc_ref}`)).size;
+
       // ============ Parecer resumo ============
       // N/A não entra no denominador — só conta o que foi avaliado.
       const todosItens = [...C1, ...C2, ...C3];
@@ -8285,9 +8542,9 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       if (resultado_geral === 'conforme') {
         resumo = `Análise concluída. Todos os ${avaliadosTotal} pontos avaliados estão em conformidade. ${conformes} ✅. Lote pronto para liberação pelo Responsável Técnico (Samara Campos/Fernando) conforme ISO 13485:2016 §8.2.4.`;
       } else if (resultado_geral === 'ressalva') {
-        resumo = `Análise concluída com ${ncMenor} ressalva(s) menor(es). ${conformes}/${avaliadosTotal} pontos avaliados em conformidade. Verificar os apontamentos antes da liberação pelo RT.`;
+        resumo = `Análise concluída com ${qtdRes} ressalva(s) menor(es). ${conformes}/${avaliadosTotal} pontos avaliados em conformidade. Verificar os apontamentos antes da liberação pelo RT.`;
       } else {
-        resumo = `Análise concluída com ${ncMaior} NÃO CONFORMIDADE(S) CRÍTICA(S) e ${ncMenor} ressalva(s). Lote NÃO está pronto para liberação. Endereçar todos os apontamentos críticos.`;
+        resumo = `Análise concluída com ${qtdNC} NÃO CONFORMIDADE(S) CRÍTICA(S)${qtdDocsNC ? ` em ${qtdDocsNC} documento(s)` : ''} e ${qtdRes} ressalva(s). Lote NÃO está pronto para liberação. Endereçar todos os apontamentos críticos.`;
       }
 
       // ============ CRONOLOGIA detalhada ============
@@ -8438,9 +8695,9 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       if (resultado_geral === 'conforme') {
         parecerTecnico = `A documentação do lote ${op?.serie || ''} (OP ${op?.op || ''}) do ${prodNome} ${prodModelo} apresenta consistência interna íntegra entre OP, RC e FORM-GQ-0047 nas três camadas de análise, com aderência à BOM aprovada na Ficha Mestre, aos parâmetros de processo especificados e às normas ISO 13485:2016, RDC 665/2022, RDC 751/2022${corpusTemEletrico ? ' e IEC 60601-1' : ''}. ${ncEpr} Nenhuma não conformidade foi identificada nas verificações automatizadas. Os campos de assinatura (Vistos de Aprovação da OP e Visto de Liberação do FORM-GQ-0047) estão corretamente em branco, prontos para receber a assinatura do Responsável Técnico após este parecer, conforme fluxo definido no protocolo v1.1. Conforme exigência da ISO 13485:2016 §8.2.4, a decisão final de liberação do lote para comercialização é prerrogativa exclusiva do Responsável Técnico humano (${produto?.rt || 'Samara Campos'} ou Fernando). Este parecer constitui apoio técnico à decisão.`;
       } else if (resultado_geral === 'ressalva') {
-        parecerTecnico = `A documentação do lote ${op?.serie || ''} (OP ${op?.op || ''}) do ${prodNome} ${prodModelo} apresenta consistência interna na maior parte dos pontos verificados, mas ${ncMenor} ressalva(s) menor(es) foi(ram) identificada(s) que requer(em) atenção do Responsável Técnico antes da liberação. Ver seção "Apontamentos" acima. Nenhuma não conformidade crítica foi identificada. ${ncEpr} Conforme ISO 13485:2016 §8.2.4, a decisão final é do RT humano (${produto?.rt || 'Samara Campos'} ou Fernando).`;
+        parecerTecnico = `A documentação do lote ${op?.serie || ''} (OP ${op?.op || ''}) do ${prodNome} ${prodModelo} apresenta consistência interna na maior parte dos pontos verificados, mas ${qtdRes} ressalva(s) menor(es) foi(ram) identificada(s) que requer(em) atenção do Responsável Técnico antes da liberação. Ver seção "Apontamentos" acima. Nenhuma não conformidade crítica foi identificada. ${ncEpr} Conforme ISO 13485:2016 §8.2.4, a decisão final é do RT humano (${produto?.rt || 'Samara Campos'} ou Fernando).`;
       } else {
-        parecerTecnico = `A documentação do lote ${op?.serie || ''} (OP ${op?.op || ''}) do ${prodNome} ${prodModelo} apresenta ${ncMaior} NÃO CONFORMIDADE(S) CRÍTICA(S) que impedem a liberação imediata. ${ncMenor > 0 ? `Adicionalmente, ${ncMenor} ressalva(s) menor(es) também foi(ram) identificada(s).` : ''} As não conformidades estão detalhadas na seção "Apontamentos" e devem ser endereçadas com tratativa formal (emissão de RNC quando aplicável, segundo ISO 13485:2016 §8.3) antes que o lote possa ser considerado para liberação. Conforme ISO 13485:2016 §8.2.4, a decisão final é do RT humano (${produto?.rt || 'Samara Campos'} ou Fernando).`;
+        parecerTecnico = `A documentação do lote ${op?.serie || ''} (OP ${op?.op || ''}) do ${prodNome} ${prodModelo} apresenta ${qtdNC} NÃO CONFORMIDADE(S) CRÍTICA(S) que impedem a liberação imediata. ${qtdRes > 0 ? `Adicionalmente, ${qtdRes} ressalva(s) menor(es) também foi(ram) identificada(s).` : ''} As não conformidades estão detalhadas na seção "Apontamentos" e devem ser endereçadas com tratativa formal (emissão de RNC quando aplicável, segundo ISO 13485:2016 §8.3) antes que o lote possa ser considerado para liberação. Conforme ISO 13485:2016 §8.2.4, a decisão final é do RT humano (${produto?.rt || 'Samara Campos'} ou Fernando).`;
       }
 
       return {
@@ -8468,7 +8725,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         medicoes_criticas: medicoes,
         cruzamento_marcacoes: cruzamento,
         camadas: { camada_1: C1, camada_2: C2, camada_3: C3 },
-        apontamentos,
+        apontamentos: apontamentosFinal,
         cadastros_pendentes: cadastrosPendentes,
         recomendacoes_melhoria: recos,
         sugestoes_regulatorias: sugestoesRegulatorias,
@@ -9083,6 +9340,19 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       return { slot: null };
     }
 
+    // Análise VIGENTE de um lote (OP + série): a mais recente que não foi substituída
+    // por uma reanálise. Devolve null se o lote ainda não tem análise. (N2, 15/12/2026)
+    async function buscarAnaliseVigente(op, serie) {
+      const { data, error } = await supabase.from('analises')
+        .select('id, status, created_at, analise_origem_id, pasta_rede_path, data_ref_original, origem_analise')
+        .eq('numero_op', String(op).trim()).eq('numero_serie', String(serie).trim())
+        .order('created_at', { ascending: false });
+      if (error || !data || !data.length) return null;
+      const substituidas = new Set(data.map((r) => r.analise_origem_id).filter(Boolean));
+      const folhas = data.filter((r) => !substituidas.has(r.id));
+      return { ...(folhas[0] || data[0]), totalNoLote: data.length, cadeias: folhas.length };
+    }
+
     // Versão "sem tela" do processarPasta (usada pela fila de várias pastas): recebe os
     // arquivos de UMA pasta de OP e devolve os slots já com o texto extraído, no mesmo
     // formato que executarAnaliseLocal espera. Mesmas regras da análise individual:
@@ -9174,13 +9444,19 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
     // uma a uma, pelo MESMO caminho da análise individual (executarAnaliseLocal).
     function AnaliseEmFilaPage({ onVoltar }) {
       const toast = useToast();
-      const { perfil: usuarioAtual } = usePerm();
+      const { perfil: usuarioAtual, can, isAdmin } = usePerm();
       const inputRef = useRef(null);
       const paradoRef = useRef(false);
       const [fase, setFase] = useState('escolher');   // escolher | lendo | conferencia | executando
       const [itens, setItens] = useState([]);
       const [leitura, setLeitura] = useState({ feitas: 0, total: 0, atual: '' });
+      // Etapa 2 (N4): parecer aberto dentro da fila, com navegação anterior/próximo.
+      // { itemId, parecer, analiseId, dataAnalise }
       const [verParecer, setVerParecer] = useState(null);
+      const [abrindoId, setAbrindoId] = useState(null);
+      // N6: registrar com a data da conciliação (análise retroativa). Só para quem pode refazer análise.
+      const podeRetroativa = !!(isAdmin || can('analise_refazer'));
+      const [retroativa, setRetroativa] = useState(false);
 
       const atualizar = (id, patch) => setItens((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
@@ -9210,7 +9486,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         const nomesObrig = { op: 'OP', rc: 'RC', etiqueta_externa: 'Etiqueta externa' };
         for (const [nome, arqs] of Array.from(grupos.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR', { numeric: true }))) {
           setLeitura((p) => ({ ...p, atual: nome }));
-          const item = { id: ++seq, nome, qtdArquivos: arqs.length, slots: null, op: '', serie: '', faltam: [], aviso: '', status: 'pronta', selecionada: true, resultado: '', erro: '', parecer: null };
+          const item = { id: ++seq, nome, qtdArquivos: arqs.length, slots: null, op: '', serie: '', faltam: [], aviso: '', status: 'pronta', selecionada: true, resultado: '', erro: '', parecer: null, analiseId: null, dataAnalise: null };
           try {
             const { slots, ignorados } = await montarSlotsDePasta(arqs);
             item.slots = slots;
@@ -9237,11 +9513,15 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                   item.status = 'repetida'; item.aviso = `Mesma OP/série da pasta "${vistos.get(chave)}".`;
                 } else {
                   vistos.set(chave, nome);
-                  const { data: ex } = await supabase.from('analises').select('status, created_at')
-                    .eq('numero_op', item.op).eq('numero_serie', item.serie).order('created_at', { ascending: false }).limit(1);
-                  if (ex && ex.length) {
+                  // Lote já analisado (inclusive por esta fila, antes de fechar a aba): fica
+                  // como "Já analisada" e o parecer vigente pode ser aberto daqui (N4 — retomar).
+                  const vig = await buscarAnaliseVigente(item.op, item.serie);
+                  if (vig) {
                     item.status = 'ja_analisada';
-                    item.aviso = `Já consta no Histórico (${(ex[0].status || '').toUpperCase()}${ex[0].created_at ? ', ' + new Date(ex[0].created_at).toLocaleDateString('pt-BR') : ''}).`;
+                    item.resultado = String(vig.status || '');
+                    item.analiseId = vig.id;
+                    item.dataAnalise = vig.created_at || null;
+                    item.aviso = `Já consta no Histórico (${(vig.status || '').replace(/_/g, ' ').toUpperCase()}${vig.created_at ? ', ' + new Date(vig.created_at).toLocaleDateString('pt-BR') : ''}).`;
                   }
                 }
               }
@@ -9272,8 +9552,23 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           try {
             const parecer = await executarAnaliseLocal(it.slots, { permitirRefazer: false });
             const opRef = parecer?.produto?.numero_op || it.op || '?';
-            registrarLog(usuarioAtual, 'executar_analise', 'analise', `OP ${opRef}`, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} executou a análise da OP ${opRef} em fila (${(parecer?.resultado_geral || '').toUpperCase()})`);
-            atualizar(it.id, { status: 'analisada', resultado: String(parecer?.resultado_geral || ''), parecer });
+            // N6: análise retroativa → grava com a data da conciliação (12h, horário de Brasília),
+            // para entrar no mês certo (Histórico, indicadores e pasta do mês no pacote).
+            let dataAnalise = new Date().toISOString();
+            let avisoData = '';
+            if (retroativa && parecer?._analiseId) {
+              const dc = String(parecer?.produto?.data_conciliacao || '').trim();
+              if (/^\d{4}-\d{2}-\d{2}$/.test(dc)) {
+                const novaData = `${dc}T15:00:00+00:00`;
+                const { error: errData } = await supabase.from('analises').update({ created_at: novaData, finalizada_em: novaData }).eq('id', parecer._analiseId);
+                if (errData) avisoData = `Não foi possível gravar a data da conciliação (${errData.message}); ficou com a data de hoje.`;
+                else { dataAnalise = novaData; avisoData = `Registrada com a data da conciliação: ${dc.split('-').reverse().join('/')}.`; }
+              } else {
+                avisoData = 'Data da conciliação não identificada na OP — ficou com a data de hoje.';
+              }
+            }
+            registrarLog(usuarioAtual, 'executar_analise', 'analise', `OP ${opRef}`, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} executou a análise da OP ${opRef} em fila (${(parecer?.resultado_geral || '').toUpperCase()})${retroativa ? ` — retroativa: ${avisoData}` : ''}`);
+            atualizar(it.id, { status: 'analisada', resultado: String(parecer?.resultado_geral || ''), parecer, analiseId: parecer?._analiseId || null, dataAnalise, aviso: avisoData || it.aviso });
             ok++;
           } catch (err) {
             atualizar(it.id, { status: 'erro', erro: err?.message || String(err) });
@@ -9290,7 +9585,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         analisada: { txt: 'Analisada', cor: '--status-conforme' },
         faltando: { txt: 'Documento obrigatório faltando', cor: '--status-nao-conforme' },
         sem_ficha: { txt: 'Ficha/produto', cor: '--status-nao-conforme' },
-        ja_analisada: { txt: 'Já analisada — pulada', cor: '--status-ressalva' },
+        ja_analisada: { txt: 'Já analisada', cor: '--status-ressalva' },
         repetida: { txt: 'Repetida na fila — pulada', cor: '--status-ressalva' },
         erro: { txt: 'Erro na análise', cor: '--status-nao-conforme' },
         erro_leitura: { txt: 'Erro na leitura', cor: '--status-nao-conforme' },
@@ -9303,8 +9598,39 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         return { txt: s || '—', cls: '' };
       };
 
+      // N4: pareceres que dá para abrir pela fila (analisados agora ou já existentes)
+      const navegaveis = itens.filter((i) => (i.status === 'analisada' && i.parecer) || (i.status === 'ja_analisada' && i.analiseId));
+      const abrirParecer = async (it) => {
+        if (!it) return;
+        if (it.status === 'analisada' && it.parecer) {
+          setVerParecer({ itemId: it.id, parecer: it.parecer, analiseId: it.parecer._analiseId || it.analiseId, dataAnalise: it.dataAnalise });
+          return;
+        }
+        setAbrindoId(it.id);
+        try {
+          const { data, error } = await supabase.from('analises').select('id, created_at, parecer_completo').eq('id', it.analiseId).single();
+          if (error) throw error;
+          setVerParecer({ itemId: it.id, parecer: data.parecer_completo, analiseId: data.id, dataAnalise: data.created_at });
+        } catch (e) {
+          toast.error('Não foi possível abrir a análise: ' + (e?.message || e));
+        } finally {
+          setAbrindoId(null);
+        }
+      };
+
       if (verParecer) {
-        return <ParecerView parecer={verParecer} analiseId={verParecer._analiseId} onBack={() => setVerParecer(null)} backLabel="Voltar à fila" backIcon="arrowLeft" />;
+        const idx = navegaveis.findIndex((i) => i.id === verParecer.itemId);
+        const nav = idx >= 0 && navegaveis.length > 1 ? {
+          total: navegaveis.length,
+          posicao: idx + 1,
+          temAnterior: idx > 0,
+          temProxima: idx < navegaveis.length - 1,
+          opAnterior: idx > 0 ? navegaveis[idx - 1].op : null,
+          opProxima: idx < navegaveis.length - 1 ? navegaveis[idx + 1].op : null,
+          onAnterior: () => abrirParecer(navegaveis[idx - 1]),
+          onProxima: () => abrirParecer(navegaveis[idx + 1]),
+        } : null;
+        return <ParecerView key={verParecer.analiseId || verParecer.itemId} nav={nav} parecer={verParecer.parecer} analiseId={verParecer.analiseId} dataAnalise={verParecer.dataAnalise} onBack={() => setVerParecer(null)} backLabel="Voltar à fila" backIcon="arrowLeft" />;
       }
 
       const contagem = (st) => itens.filter((i) => i.status === st).length;
@@ -9361,9 +9687,19 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                 <CardDescription>
                   Prontas: {contagem('pronta') + contagem('analisando')} · Analisadas: {contagem('analisada')} · Já analisadas/repetidas: {contagem('ja_analisada') + contagem('repetida')} · Com pendência: {contagem('faltando') + contagem('sem_ficha') + contagem('erro') + contagem('erro_leitura')}.
                   Pastas com documento obrigatório faltando (OP, RC ou etiqueta externa) ou sem Ficha apta ficam na lista com o aviso e não são analisadas — complete a pasta e selecione a pasta-mãe de novo (o que já foi analisado é pulado).
+                  Fechou a aba no meio? Selecione a mesma pasta-mãe: o que já foi analisado aparece como "Já analisada" (dá para abrir o parecer) e o restante continua na fila.
                 </CardDescription>
               </CardHeader>
               <CardContent>
+                {podeRetroativa && (
+                  <label className="mb-3 flex items-start gap-2 text-sm cursor-pointer rounded-md border p-3" style={retroativa ? { borderColor: 'hsl(var(--status-ressalva) / 0.6)', backgroundColor: 'hsl(var(--status-ressalva) / 0.08)' } : {}}>
+                    <input type="checkbox" className="mt-1" checked={retroativa} disabled={executando} onChange={(e) => setRetroativa(e.target.checked)} />
+                    <span>
+                      <b>Análise retroativa:</b> registrar cada lote com a <b>data da conciliação</b> (lida da OP), em vez da data de hoje.
+                      <span className="block text-xs text-muted-foreground">Use só para lotes conciliados no passado que não foram analisados na época. O lote entra no mês da conciliação (Histórico, indicadores e pasta do mês no pacote) e o pacote fica pendente de baixar.</span>
+                    </span>
+                  </label>
+                )}
                 <div className="flex items-center gap-2 flex-wrap mb-3">
                   <Button onClick={executar} disabled={executando || pendentes.length === 0}>
                     {executando
@@ -9391,7 +9727,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                     <tbody>
                       {itens.map((it) => {
                         const r = rotuloStatus[it.status] || { txt: it.status, cor: '--muted-foreground' };
-                        const res = it.status === 'analisada' ? rotuloResultado(it.resultado) : null;
+                        const res = (it.status === 'analisada' || (it.status === 'ja_analisada' && it.resultado)) ? rotuloResultado(it.resultado) : null;
                         return (
                           <tr key={it.id} className="border-b align-top">
                             <td className="py-2 pr-2">
@@ -9411,8 +9747,10 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                               {it.erro && <div style={{ color: 'hsl(var(--status-nao-conforme))' }}>{it.erro}</div>}
                             </td>
                             <td className="py-2 text-right">
-                              {it.status === 'analisada' && it.parecer && (
-                                <Button size="sm" variant="outline" onClick={() => setVerParecer(it.parecer)}>Ver parecer</Button>
+                              {((it.status === 'analisada' && it.parecer) || (it.status === 'ja_analisada' && it.analiseId)) && (
+                                <Button size="sm" variant="outline" disabled={executando || abrindoId === it.id} onClick={() => abrirParecer(it)}>
+                                  {abrindoId === it.id ? (<><Icon name="loader" className="h-3.5 w-3.5 animate-spin" />Abrindo…</>) : 'Ver parecer'}
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -9772,8 +10110,14 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         setSlots((prev) => ({ ...prev, etiqueta_acessorio: prev.etiqueta_acessorio.filter((it) => it.file !== file) }));
       }
 
-      const handleAnalyze = async () => {
+      // N2 (15/12/2026): lote (OP + série) que JÁ tem análise vira REANÁLISE vinculada à
+      // análise vigente, em vez de uma nova análise solta (que duplicava o lote nos
+      // indicadores). { vigente, tipo: 'docs' | 'erro', motivo }
+      const [confirmReanalise, setConfirmReanalise] = useState(null);
+
+      const handleAnalyze = async (escolha) => {
         if (!allObrigatoriosOk || analyzing) return;
+        const escolhaReanalise = escolha && escolha.vigente ? escolha : null; // o clique do botão passa o evento
         setAnalyzing(true);
         setParecer(null);
         setBloqueioFicha(null);
@@ -9782,10 +10126,39 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           // Sem chamada a API externa de LLM.
           // Libera a reanálise de OP já finalizada SOMENTE se ela estiver na worklist
           // (tabela no banco) — consulta direta para não depender de estado em memória.
-          const opNum = (parseOP(slots.op?.text || '')?.op || '').replace(/\D/g, '');
+          const opParsedAtual = parseOP(slots.op?.text || '');
+          const opNum = (opParsedAtual?.op || '').replace(/\D/g, '');
           let naLista = false;
           if (opNum) { try { const { data } = await supabase.from('worklist_ops').select('op').eq('op', opNum).limit(1); naLista = !!(data && data.length); } catch (e) { /* ignora */ } }
-          const parecer = await executarAnaliseLocal(slots, { permitirRefazer: naLista });
+          // N2: o lote já tem análise? Pergunta antes como registrar (reanálise vinculada).
+          if (!escolhaReanalise) {
+            const opStr = (opParsedAtual?.op || '').trim(), serieStr = (opParsedAtual?.serie || '').trim();
+            if (opStr && serieStr) {
+              const vig = await buscarAnaliseVigente(opStr, serieStr);
+              const finalizada = vig && ['conforme', 'conforme_corrigido'].includes(String(vig.status || '').toLowerCase());
+              // Finalizada fora da lista do Sapiens: segue o bloqueio de duplicidade de sempre.
+              if (vig && (!finalizada || naLista)) {
+                setConfirmReanalise({ vigente: vig, tipo: 'docs', motivo: '' });
+                return;
+              }
+            }
+          }
+          const parecer = await executarAnaliseLocal(slots, { permitirRefazer: naLista || !!escolhaReanalise });
+          if (escolhaReanalise && parecer?._analiseId) {
+            const v = escolhaReanalise.vigente;
+            const tipoInfo = escolhaReanalise.tipo === 'erro'
+              ? { tipo_reanalise: 'erro_sistema', motivo_reanalise: `Erro de análise da plataforma: ${escolhaReanalise.motivo}` }
+              : { tipo_reanalise: 'reanalise_docs_corrigidos', motivo_reanalise: 'Lote reenviado pela tela de Nova análise (documentos corrigidos).' };
+            const { error: errVinc } = await supabase.from('analises').update({
+              analise_origem_id: v.id,
+              doc_substituido: null,
+              ...tipoInfo,
+              // Herda a pasta da rede e o mês da análise original (como as outras reanálises).
+              pasta_rede_path: v.pasta_rede_path || null,
+              data_ref_original: v.data_ref_original || v.created_at || null,
+            }).eq('id', parecer._analiseId);
+            if (errVinc) toast.error('A análise foi salva, mas não foi possível vinculá-la à análise anterior: ' + errVinc.message, { duration: 14000 });
+          }
           setParecer(parecer);
           const opRef = parecer?.produto?.numero_op || '?';
           registrarLog(usuarioAtual, 'executar_analise', 'analise', `OP ${opRef}`, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} executou a análise da OP ${opRef} (${(parecer?.resultado_geral || '').toUpperCase()})`);
@@ -9920,6 +10293,47 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             title="Nova análise"
             description="Faça upload dos documentos do lote. A plataforma extrai o texto automaticamente no seu navegador antes de enviar para o agente."
           />
+
+          {/* N2: lote já analisado → registrar como reanálise vinculada */}
+          <Modal open={!!confirmReanalise} onClose={() => setConfirmReanalise(null)} title="Este lote já tem análise"
+            description="Para não duplicar o lote nos indicadores, a nova análise será registrada como reanálise da análise atual (que continua guardada no histórico).">
+            {confirmReanalise && (
+              <div className="space-y-3 text-sm">
+                <div className="rounded-md border p-3 bg-muted/40">
+                  Análise atual: <b>{String(confirmReanalise.vigente.status || '').replace(/_/g, ' ').toUpperCase()}</b>
+                  {confirmReanalise.vigente.created_at ? ` em ${new Date(confirmReanalise.vigente.created_at).toLocaleDateString('pt-BR')}` : ''}
+                  {confirmReanalise.vigente.origem_analise === 'manual' ? ' (análise manual)' : ''}
+                  {confirmReanalise.vigente.cadeias > 1 && (
+                    <div className="mt-1 text-xs" style={{ color: 'hsl(var(--status-nao-conforme))' }}>
+                      Atenção: este lote já tem {confirmReanalise.vigente.cadeias} análises independentes no histórico; a reanálise será ligada à mais recente.
+                    </div>
+                  )}
+                </div>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="tipoReanaliseN2" className="mt-1" checked={confirmReanalise.tipo === 'docs'} onChange={() => setConfirmReanalise((c) => ({ ...c, tipo: 'docs' }))} />
+                  <span><b>Documentos corrigidos</b> — os documentos foram corrigidos e reenviados. Conta como correção.</span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="radio" name="tipoReanaliseN2" className="mt-1" checked={confirmReanalise.tipo === 'erro'} onChange={() => setConfirmReanalise((c) => ({ ...c, tipo: 'erro' }))} />
+                  <span><b>Erro da plataforma</b> — os documentos estavam certos e a análise anterior errou. Não conta como não conformidade nem como correção.</span>
+                </label>
+                {confirmReanalise.tipo === 'erro' && (
+                  <div>
+                    <Label>O que a plataforma apontou errado? (obrigatório)</Label>
+                    <Textarea rows={3} value={confirmReanalise.motivo} onChange={(e) => setConfirmReanalise((c) => ({ ...c, motivo: e.target.value }))}
+                      placeholder='Ex.: série "HIS66-202612-1" apontada fora da convenção por cadastro errado do produto.' />
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button variant="outline" onClick={() => setConfirmReanalise(null)}>Cancelar</Button>
+                  <Button disabled={confirmReanalise.tipo === 'erro' && !confirmReanalise.motivo.trim()}
+                    onClick={() => { const esc = { ...confirmReanalise, motivo: (confirmReanalise.motivo || '').trim() }; setConfirmReanalise(null); handleAnalyze(esc); }}>
+                    Registrar reanálise
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Modal>
 
           {/* Bloqueio de Ficha Mestre: atalho para resolver sem sair da tela nem perder os anexos */}
           {bloqueioFicha && (
@@ -10870,6 +11284,10 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       // Estado de loading para o download do ZIP (CloudConvert pode demorar 10-30s)
       const [zipBuilding, setZipBuilding] = useState(false);
       const [zipStage, setZipStage] = useState('');
+      // N1 (15/12/2026): o pacote NÃO foi salvo na pasta da rede. Aviso fixo (não some
+      // sozinho) e o lote continua pendente. { motivo, destino, quando }
+      const [avisoRede, setAvisoRede] = useState(null);
+      const falhaRedeRef = useRef(null); // usado pelo download em lote para contar a falha
       const camadas = parecer.camadas || {};
       const apontamentos = parecer.apontamentos || [];
       const recomendacoes = parecer.recomendacoes_melhoria || [];
@@ -11256,9 +11674,13 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           apIdx: i, // referência ao índice do apontamento original (para justificar)
           codigo: ap.codigo || `C-${String(i + 1).padStart(2, '0')}`,
           tipo,
-          documento: ap.documento_afetado || '—',
-          campo: ap.campo || '',
-          encontrado: ap.encontrado || ap.descricao || '—',
+          // Modelo tipo × documento (16/12/2026): "documento — tipo de NC"; análises antigas
+          // (sem doc_rotulo/tipo_nome) continuam mostrando o documento afetado original.
+          documento: ap.doc_rotulo || ap.documento_afetado || '—',
+          campo: ap.tipo_nome || ap.campo || '',
+          encontrado: (Array.isArray(ap.ocorrencias) && ap.ocorrencias.length > 1)
+            ? ap.ocorrencias.map((o, k) => `${k + 1}) ${o}`).join('  ')
+            : (ap.encontrado || ap.descricao || '—'),
           esperado: ap.esperado || '—',
           fundamentacao: ap.fundamentacao || ap.referencia_normativa || '—',
           acao_requerida: ap.acao_requerida || ap.recomendacao || '—',
@@ -11267,6 +11689,23 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
           justificada_por: ap.justificada_por || null,
         });
       });
+      // Agrupa as críticas por documento (OP, RC, etiqueta externa, cada etiqueta de
+      // acessório, FORM…) — só nas análises com o modelo tipo × documento (16/12/2026).
+      const ORDEM_DOC_NC = { op: 1, rc: 2, etx: 3, eac: 4, form: 5, lote: 6, cadastro: 7, outros: 8 };
+      if (apontamentos.some((ap) => ap.doc_chave)) {
+        const chaveOrd = (c) => { const ap = apontamentos[c.apIdx] || {}; return [ORDEM_DOC_NC[ap.doc_chave] || 9, String(ap.doc_ref || ''), c.apIdx]; };
+        criticas.sort((x, y) => { const a = chaveOrd(x), b = chaveOrd(y); return a[0] - b[0] || a[1].localeCompare(b[1]) || a[2] - b[2]; });
+      }
+      const resumoPorDocumento = (() => {
+        const m = new Map();
+        for (const ap of apontamentos) {
+          if (!ap.doc_rotulo) continue;
+          const e = m.get(ap.doc_rotulo) || { nc: 0, r: 0 };
+          if (ap.severidade === 'nao_conforme') e.nc++; else e.r++;
+          m.set(ap.doc_rotulo, e);
+        }
+        return [...m.entries()].map(([doc, e]) => `${doc}: ${[e.nc ? `${e.nc} NC` : '', e.r ? `${e.r} ressalva(s)` : ''].filter(Boolean).join(' + ')}`);
+      })();
       recomendacoes.forEach((rec, i) => {
         criticas.push({
           codigo: `R-${String(i + 1).padStart(2, '0')}`,
@@ -11534,7 +11973,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
               ? `<div style="margin-top:4pt;padding:5pt 7pt;background:#dcfce7;border-radius:3pt;font-size:8.5pt;color:#166534;"><strong>Justificativa (RT):</strong> ${escapeHtml(ap.justificativa)}${ap.justificada_por ? ` — registrada por ${escapeHtml(ap.justificada_por)}${ap.justificada_em ? ' em ' + new Date(ap.justificada_em).toLocaleString('pt-BR') : ''}` : ''}</div>`
               : (ap.severidade === 'ressalva' ? `<div style="margin-top:4pt;padding:5pt 7pt;background:#fef3c7;border-radius:3pt;font-size:8.5pt;color:#92400e;">Ressalva pendente de justificativa do Responsável Técnico.</div>` : '');
             return `<div style="border:0.5pt solid #d4d4d4;border-left:3pt solid ${cor};border-radius:3pt;padding:7pt 9pt;margin-bottom:6pt;">
-              <div style="font-size:9pt;">${badge(ap.severidade)} &nbsp;<strong>${escapeHtml(ap.codigo || '')}</strong> · ${escapeHtml(ap.documento_afetado || '')}${ap.referencia_normativa ? ` · <span style="font-family:'Courier New',monospace;font-size:7.5pt;color:#6b7280;">${escapeHtml(ap.referencia_normativa)}</span>` : ''}</div>
+              <div style="font-size:9pt;">${badge(ap.severidade)} &nbsp;<strong>${escapeHtml(ap.codigo || '')}</strong> · ${escapeHtml(ap.doc_rotulo ? `${ap.doc_rotulo}${ap.tipo_nome ? ' — ' + ap.tipo_nome : ''}` : (ap.documento_afetado || ''))}${ap.referencia_normativa ? ` · <span style="font-family:'Courier New',monospace;font-size:7.5pt;color:#6b7280;">${escapeHtml(ap.referencia_normativa)}</span>` : ''}</div>
               <div style="font-size:8.5pt;margin-top:3pt;color:#374151;">${escapeHtml(ap.descricao || '')}</div>
               ${ap.recomendacao ? `<div style="font-size:8.5pt;margin-top:3pt;color:#4b5563;"><strong>Ação:</strong> ${escapeHtml(ap.recomendacao)}</div>` : ''}
               ${just}
@@ -11868,6 +12307,7 @@ ${parecer.parecer_tecnico ? `
         // acesso real ao filesystem (o navegador não consegue no drive de rede). Se a
         // pasta não estiver configurada ou o serviço falhar, cai no download padrão.
         let salvouViaServico = false;
+        let motivoFalhaRede = null;
         let destPathCfg = (localStorage.getItem('confiance_pasta_destino') || '').trim();
         let porMesCfg = localStorage.getItem('confiance_pasta_por_mes') === 'true';
         // Se este navegador não tem a pasta em cache, busca a config COMPARTILHADA no banco
@@ -11934,14 +12374,29 @@ ${parecer.parecer_tecnico ? `
               toast.success(`Pacote salvo em: ${j.caminho || (destPathCfg + '\\' + fileName)}`, { duration: 8000 });
             } else {
               const j = await resp.json().catch(() => ({}));
-              toast.error('Falha ao salvar na pasta pelo serviço: ' + (j.error || ('HTTP ' + resp.status)) + '. Baixando pelo navegador.', { duration: 10000 });
+              motivoFalhaRede = j.error || ('HTTP ' + resp.status);
             }
           } catch (e) {
-            toast.error('Serviço de salvamento indisponível — baixando pelo navegador.', { duration: 8000 });
+            motivoFalhaRede = 'serviço de salvamento indisponível (' + (e?.message || e) + ')';
           }
         }
+        // N1: havia pasta de rede configurada e o salvamento falhou → aviso fixo, log
+        // da falha e o lote continua PENDENTE (não marca o pacote como baixado).
+        const falhouRede = !!(CONVERSAO_PDF_LOCAL && destPathCfg && !salvouViaServico);
+        falhaRedeRef.current = falhouRede ? (motivoFalhaRede || 'motivo desconhecido') : null;
+        const refLote = `OP ${opNum}${serieStr ? ' / ' + serieStr : ''}`;
+        if (falhouRede) {
+          setAvisoRede({ motivo: falhaRedeRef.current, destino: destPathCfg, quando: new Date() });
+          registrarLog(usuarioAtual, 'falha_salvar_pacote', 'analise', refLote, `O pacote da OP ${opNum} NÃO foi salvo na pasta da rede (${destPathCfg}): ${falhaRedeRef.current}`);
+          if (!autoBaixar) {
+            triggerDownload(blob, fileName);
+            toast.error('O pacote NÃO foi salvo na pasta da rede — veja o aviso no topo do parecer.', { duration: 12000 });
+          }
+          return; // não marca o pacote como baixado: o lote segue "pendente"
+        }
+        setAvisoRede(null);
         if (!salvouViaServico) triggerDownload(blob, fileName);
-        registrarLog(usuarioAtual, 'baixar_pacote', 'analise', `OP ${opNum}${serieStr ? ' / ' + serieStr : ''}`, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} baixou o pacote da OP ${opNum}`);
+        registrarLog(usuarioAtual, 'baixar_pacote', 'analise', refLote, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} baixou o pacote da OP ${opNum}`);
 
         // 7) Em paralelo: faz upload do ZIP pro Storage e salva o caminho na
         //    análise — permite re-download do Histórico sem regenerar (decisão 18/06/2026)
@@ -12005,7 +12460,12 @@ ${parecer.parecer_tecnico ? `
         if (!autoBaixar || autoRanRef.current) return;
         autoRanRef.current = true;
         (async () => {
-          try { await handleDownloadZip(); if (onAutoBaixarDone) onAutoBaixarDone(); }
+          try {
+            await handleDownloadZip();
+            // N1: no lote, falha ao salvar na rede conta como falha (o lote fica pendente).
+            if (falhaRedeRef.current) { const e = new Error('Não salvou na pasta da rede: ' + falhaRedeRef.current); if (onAutoBaixarErro) onAutoBaixarErro(e); else console.error(e); return; }
+            if (onAutoBaixarDone) onAutoBaixarDone();
+          }
           catch (e) { if (onAutoBaixarErro) onAutoBaixarErro(e); else console.error(e); }
         })();
       }, [autoBaixar]);
@@ -12109,7 +12569,10 @@ ${parecer.parecer_tecnico ? `
           const itens = apontAbertos.filter((ap) => !naoVaiAoSlack(ap)).map((ap) => {
             const ehRessalva = ap.severidade === 'ressalva';
             const { slotKey, nome } = mapApontamento(ap);
-            const doc = (slotKey === 'etiqueta_acessorio' && nome) ? `Etiqueta de Acessório (${nome})` : (labelSlot[slotKey] || ap.documento_afetado || 'Documento');
+            // Modelo tipo × documento (16/12/2026): "Documento · Tipo de NC". Análises antigas: rótulo antigo.
+            const doc = ap.doc_rotulo
+              ? `${ap.doc_rotulo}${ap.tipo_nome ? ` · ${ap.tipo_nome}` : ''}`
+              : ((slotKey === 'etiqueta_acessorio' && nome) ? `Etiqueta de Acessório (${nome})` : (labelSlot[slotKey] || ap.documento_afetado || 'Documento'));
             const cat = categorizarErroSlack((ap.descricao || '') + ' ' + (ap.documento_afetado || ''));
             const alvo = extrairAlvoErro(ap.descricao, ap.documento_afetado);
             const chave = chaveReincidencia(cat, equipAtual, alvo);
@@ -12444,6 +12907,25 @@ ${parecer.parecer_tecnico ? `
             </div>
           )}
 
+          {/* N1: aviso fixo quando o pacote não foi salvo na pasta da rede */}
+          {avisoRede && (
+            <div className="no-print mb-4 rounded-lg border p-4" style={{ borderColor: 'hsl(var(--status-nao-conforme) / 0.5)', backgroundColor: 'hsl(var(--status-nao-conforme) / 0.08)' }}>
+              <div className="flex items-start gap-3">
+                <Icon name="alert" className="h-5 w-5 mt-0.5 shrink-0" style={{ color: 'hsl(var(--status-nao-conforme))' }} />
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="font-semibold" style={{ color: 'hsl(var(--status-nao-conforme))' }}>O pacote NÃO foi salvo na pasta da rede</div>
+                  <div className="mt-1">Motivo: {avisoRede.motivo}</div>
+                  <div className="mt-1 text-xs text-muted-foreground break-all">Destino: {avisoRede.destino}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    Uma cópia foi baixada pelo navegador (pasta Downloads), mas o lote continua <b>pendente</b> e a falha ficou registrada no histórico de alterações.
+                    Confira se a pasta existe e se o arquivo não está aberto em outro programa, e clique em "Baixar pacote" de novo.
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setAvisoRede(null)} title="Fechar este aviso"><Icon name="x" className="h-4 w-4" /></Button>
+              </div>
+            </div>
+          )}
+
           {/* === ACTION BUTTONS (não imprime) === */}
           <div className="no-print mb-4 flex flex-wrap items-center justify-end gap-2">
             {apontAbertos.length > 0 && can('cadastro_fichas') && (
@@ -12697,6 +13179,12 @@ ${parecer.parecer_tecnico ? `
           {criticas.length > 0 ? (
             <>
               <SectionTitle>DETALHAMENTO DAS CRÍTICAS</SectionTitle>
+              {resumoPorDocumento.length > 0 && (
+                <div className="mb-3 rounded-md border bg-muted/30 px-4 py-2.5 text-sm">
+                  <span className="font-semibold">Por documento:</span>{' '}
+                  {resumoPorDocumento.join(' · ')}
+                </div>
+              )}
               <div className="space-y-4 mb-6">
                 {criticas.map((c, i) => (
                   <CritiqueCard
@@ -12724,17 +13212,22 @@ ${parecer.parecer_tecnico ? `
                     jaCorrigido={(c.tipo === 'BLOQUEADOR' || c.tipo === 'ALERTA') && c.apIdx != null ? !!getCorrigido(mapApontamento(parecer.apontamentos?.[c.apIdx]).slotDisplayKey) : false}
                     onRemoverEtiqueta={(() => {
                       if (c.tipo !== 'BLOQUEADOR' || c.apIdx == null) return null;
-                      const info = mapApontamento(parecer.apontamentos?.[c.apIdx]);
-                      if (info.slotKey !== 'etiqueta_acessorio' || !info.codigo) return null;
-                      return () => pedirOuExecutar({ acao: 'remover_etiqueta', entidade: 'analise', entidadeRef: `OP ${opNum} · ${info.codigo}`, payload: {} }, () => {
-                        setEtiquetasRemovidas((prev) => new Set(prev).add(info.codigo));
-                        toast.success(`Etiqueta "${info.nome || info.codigo}" (${info.codigo}) marcada para remoção. Clique em "Refazer análise" para aplicar — ela sairá da análise e do pacote.`);
+                      const apR = parecer.apontamentos?.[c.apIdx];
+                      const info = mapApontamento(apR);
+                      // Etiqueta trocada: remove a etiqueta ERRADA (a que não consta na RC).
+                      const codRemover = apR?.etiqueta_remover || info.codigo;
+                      if (info.slotKey !== 'etiqueta_acessorio' || !codRemover) return null;
+                      return () => pedirOuExecutar({ acao: 'remover_etiqueta', entidade: 'analise', entidadeRef: `OP ${opNum} · ${codRemover}`, payload: {} }, () => {
+                        setEtiquetasRemovidas((prev) => new Set(prev).add(codRemover));
+                        toast.success(`Etiqueta ${codRemover} marcada para remoção. Clique em "Refazer análise" para aplicar — ela sairá da análise e do pacote.`);
                       });
                     })()}
                     jaRemovida={(() => {
                       if (c.apIdx == null) return false;
-                      const info = mapApontamento(parecer.apontamentos?.[c.apIdx]);
-                      return info.codigo ? etiquetasRemovidas.has(info.codigo) : false;
+                      const apR = parecer.apontamentos?.[c.apIdx];
+                      const info = mapApontamento(apR);
+                      const codRemover = apR?.etiqueta_remover || info.codigo;
+                      return codRemover ? etiquetasRemovidas.has(codRemover) : false;
                     })()}
                   />
                 ))}
@@ -16251,7 +16744,7 @@ ${parecer.parecer_tecnico ? `
               ws.addRow({
                 ...base,
                 sev: ap.severidade === 'ressalva' ? 'Ressalva' : 'Não conforme',
-                doc: ap.documento_afetado || '',
+                doc: ap.doc_rotulo ? `${ap.doc_rotulo}${ap.tipo_nome ? ' — ' + ap.tipo_nome : ''}` : (ap.documento_afetado || ''),
                 erro: String(ap.descricao || '').replace(/\s+/g, ' ').trim(),
                 setor: setorDoApontamento(ap),
                 estagio: insp ? `60 (corrige a inspeção #${insp.inspecao} do Est. ${insp.estagio}${insp.nome ? `, inspetor ${insp.nome}` : ''})` : (c ? estOper : ''),
