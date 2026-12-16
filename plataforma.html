@@ -2128,6 +2128,213 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       return { html, nomeArq, paisagem, rotPer, nSecoes: secoes.length, nLotes: A.n };
     }
 
+    /* ====================================================================
+       CONSOLIDAÇÃO DAS NÃO CONFORMIDADES — modelo "NC = tipo × documento"
+       (decidido com a GQ em 16/12/2026). As conferências continuam as mesmas;
+       aqui cada apontamento ganha tipo + documento e:
+         • mesmo documento + mesmo tipo  → 1 NC (ocorrências listadas);
+         • "código fora da Ficha" some se a mesma etiqueta já "não corresponde à RC";
+         • etiqueta ausente + etiqueta sem RC de itens parecidos → "etiqueta trocada".
+       O resultado do lote NÃO muda (vem do checklist das camadas).
+       Fica DENTRO do motor compartilhado: o serviço usa as mesmas funções no
+       reprocessamento das análises antigas (reprocessar-ncs.js).
+       ==================================================================== */
+    function classificarTipoNC(ap) {
+      if (ap.tipo_nc && TIPOS_NC[ap.tipo_nc]) return ap.tipo_nc;
+      const doc = String(ap.documento_afetado || '').trim();
+      const d = String(ap.descricao || '');
+      const t = (re) => re.test(d);
+      if (/^Ficha Mestre$/i.test(doc)) return t(/Conven[çc][ãa]o do N/i) ? 'CAD-SERIE' : 'CAD-INSPECAO';
+      if (doc === 'OP × Catálogo de Produtos') return 'CAD-DERIVACAO';
+      if (doc === 'Documentos do lote') return t(/identificar o produto/i) ? 'CAD-PRODUTO' : 'LOTE-SERIE';
+      if (doc === 'OP × Etiqueta × FORM') return 'LOTE-SERIE';
+      if (doc === 'OP × Ficha Mestre') return t(/C[óo]digo Sapiens da OP/i) ? 'OP-CODIGO' : 'OP-INSP-AUSENTE';
+      if (doc === 'OP × FORM-GQ-0047') return 'FORM-DATA';
+      if (/^FORM/i.test(doc)) return t(/s[ée]rie/i) ? 'FORM-SERIE' : t(/c[óo]pia controlada/i) ? 'FORM-COPIA' : 'FORM-REVISAO';
+      if (doc === 'OP') {
+        if (t(/n[ãa]o anexada ou n[ãa]o p[ôo]de ser parseada/i)) return 'OP-AUSENTE';
+        if (t(/c[óo]digos de barras de apontamento manual/i)) return 'OP-BARRAS';
+        if (t(/^Cronologia incoerente/i)) return 'OP-CRONO';
+        if (t(/duplicadas fora de ordem/i)) return 'OP-INSP-ORDEM';
+        if (t(/tempo esperado/i)) return 'OP-TEMPO';
+        if (t(/fora da aptid|n[ãa]o autorizado/i)) return 'OP-APTIDAO';
+        if (t(/Inspetor n[ãa]o cadastrado/i)) return 'CAD-INSPETOR';
+        if (t(/reprova/i)) return 'OP-REPROVADA';
+        if (t(/Medi[çc][õo]es/i)) return 'OP-MEDICAO';
+        if (t(/Data da concilia/i)) return 'OP-DATACONC';
+        if (t(/s[ée]rie/i)) return 'OP-SERIE';
+        return 'OP-OUTRO';
+      }
+      if (doc === 'RC') return t(/ausente ou n[ãa]o parse/i) ? 'RC-AUSENTE' : t(/componente\(s\) "N[ãa]o Conforme"/i) ? 'RC-COMPNC' : 'RC-OP';
+      if (doc === 'RC × Ficha Mestre') return t(/variantes presentes/i) ? 'RC-VARIANTES' : 'RC-BAIXA';
+      if (doc === 'RC × Etiqueta Acessório') return t(/sem n[úu]mero de lote/i) ? 'RC-SEMLOTE' : 'EAC-LOTE';
+      if (doc === 'Etiqueta Acessório × Análise') return 'EAC-AUSENTE';
+      if (doc === 'Etiqueta Acessório × RC') return 'EAC-SEMRC';
+      if (doc === 'Etiqueta Acessório × Ficha') return t(/Fabricante\/Fornecedor/i) ? 'EAC-FABRICANTE' : t(/n[ãa]o est[áa] cadastrado como acess[óo]rio/i) ? 'EAC-FICHA' : 'EAC-DESCRICAO';
+      if (doc === 'Etiqueta Acessório × Conciliação') return 'EAC-VALIDADE';
+      if (doc === 'Etiqueta Acessório') return t(/data de fabrica/i) ? 'EAC-DATAFAB' : 'EAC-BRANCO';
+      if (doc === 'Etiqueta Externa') {
+        if (t(/s[ée]rie/i)) return 'ETX-SERIE';
+        if (t(/Data de fabrica/i)) return 'ETX-DATAFAB';
+        if (t(/^Validade/i)) return 'ETX-VALIDADE';
+        return 'ETX-DADOS';
+      }
+      // Rótulos antigos (ex.: "Etiqueta × OP — Número de série divergente").
+      if (/etiqueta/i.test(doc) && !/acess/i.test(doc) && t(/s[ée]rie/i)) return 'ETX-SERIE';
+      return null;
+    }
+
+    // Código Sapiens do acessório citado no apontamento (ex.: "(DIV0046)" ou "código DIV0061").
+    function codigoAcessorioDoAp(ap) {
+      if (ap.acessorio?.codigo) return ap.acessorio.codigo;
+      const d = String(ap.descricao || '');
+      const m = d.match(/\(\s*([A-Z]{2,5}\d{3,6}[A-Z]?)\s*\)/) || d.match(/c[óo]digo\s+([A-Z]{2,5}\d{3,6}[A-Z]?)\b/i);
+      if (m) return m[1].toUpperCase();
+      const g = d.match(/Grupo alternativo "([^"]+)"/i);
+      return g ? `grupo:${g[1]}` : '';
+    }
+    // Nome do acessório citado (para o rótulo do documento).
+    function nomeAcessorioDoAp(ap, codigo) {
+      if (ap.acessorio?.descricao) return ap.acessorio.descricao;
+      if (!codigo) return '';
+      if (codigo.startsWith('grupo:')) return `grupo ${codigo.slice(6)}`;
+      const d = String(ap.descricao || '');
+      const m = d.match(new RegExp(`([^()"]{2,90}?)"?\\s*\\(\\s*${codigo}\\s*\\)`));
+      if (!m) return '';
+      return m[1].replace(/^.*?\bacess[óo]rio\s+(obrigat[óo]rio\s+|est[ée]ril\s+)?"?/i, '').replace(/^.*?etiqueta\s+"?/i, '').trim();
+    }
+
+    // Acessório citado nos textos de "etiqueta ausente" / "etiqueta sem RC" (análises antigas).
+    function acessorioDoTexto(descricao, tipo) {
+      const d = String(descricao || '');
+      const m = tipo === 'EAC-SEMRC'
+        ? d.match(/acess[óo]rio\s+"([^"]+)"\s*\(\s*([A-Z]{2,5}\d{3,6}[A-Z]?)\s*\)/i)
+        : d.match(/acess[óo]rio\s+(?:obrigat[óo]rio\s+)?(.+?)\s*\(\s*([A-Z]{2,5}\d{3,6}[A-Z]?)\s*\)/i);
+      return m ? { descricao: m[1].trim(), codigo: m[2].toUpperCase() } : null;
+    }
+
+    // Palavras "de conteúdo" de uma descrição de acessório, sem números/unidades
+    // (12V, 24V, 15 mm…) — para reconhecer que duas etiquetas são do mesmo tipo de item.
+    function palavrasAcessorio(desc) {
+      const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'com', 'e', 'em', 'a', 'o', 'padrao']);
+      return new Set(String(desc || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+        .split(/[^a-z0-9]+/).filter((w) => w && !/\d/.test(w) && w.length > 1 && !PARADAS.has(w) && !['v', 'mm', 'cm', 'm', 'w', 'hz'].includes(w)));
+    }
+    function similaridadeAcessorio(a, b) {
+      const A = palavrasAcessorio(a), B = palavrasAcessorio(b);
+      if (!A.size || !B.size) return 0;
+      const comuns = [...A].filter((w) => B.has(w)).length;
+      const jac = comuns / (A.size + B.size - comuns);
+      if (comuns >= 2 && jac >= 0.5) return jac;
+      if (A.size === 1 && B.size === 1 && comuns === 1) return 1;
+      return 0;
+    }
+
+    function consolidarApontamentos(lista) {
+      // 1) Tipo e documento de cada apontamento
+      let aps = (lista || []).map((ap0) => {
+        const tipo = classificarTipoNC(ap0);
+        // Análises antigas não gravavam o acessório: reconstrói pelo texto (para "etiqueta trocada").
+        const ap = (!ap0.acessorio && (tipo === 'EAC-AUSENTE' || tipo === 'EAC-SEMRC')) ? { ...ap0, acessorio: acessorioDoTexto(ap0.descricao, tipo) } : ap0;
+        if (!ap.acessorio) delete ap.acessorio;
+        const info = tipo ? TIPOS_NC[tipo] : null;
+        const docChave = info ? info.doc : 'outros';
+        const ref = docChave === 'eac' ? codigoAcessorioDoAp(ap) : '';
+        const nomeAc = docChave === 'eac' ? nomeAcessorioDoAp(ap, ref) : '';
+        const compl = `${nomeAc ? nomeAc + ' ' : ''}${ref && !ref.startsWith('grupo:') ? `(${ref})` : ''}`.trim();
+        const rotulo = docChave === 'eac'
+          ? (compl ? `Etiqueta de acessório — ${compl}` : 'Etiqueta de acessório')
+          : (ROTULO_DOC_NC[docChave] || ap.documento_afetado || 'Documento');
+        return { ...ap, tipo_nc: tipo || 'OUTRO', tipo_nome: info ? info.nome : (ap.documento_afetado || 'Outro'), doc_chave: docChave, doc_ref: ref, doc_rotulo: rotulo };
+      });
+
+      // 2) Mesmo fato visto duas vezes: "código fora da Ficha" quando a MESMA etiqueta
+      //    já "não corresponde à RC" (o texto desta já diz que o código não está na Ficha).
+      const semRCcods = new Set(aps.filter((a) => a.tipo_nc === 'EAC-SEMRC').map((a) => a.doc_ref));
+      aps = aps.filter((a) => !(a.tipo_nc === 'EAC-FICHA' && semRCcods.has(a.doc_ref)));
+      //    "Série diverge entre documentos" (genérico) quando a série divergente já está
+      //    apontada no próprio documento (etiqueta/FORM/OP) — é o mesmo erro.
+      if (aps.some((a) => ['ETX-SERIE', 'FORM-SERIE', 'OP-SERIE'].includes(a.tipo_nc))) {
+        aps = aps.filter((a) => !(a.tipo_nc === 'LOTE-SERIE' && /diverge/i.test(a.descricao || '')));
+      }
+
+      // 3) Etiqueta trocada: acessório da RC SEM etiqueta + etiqueta SEM RC de item parecido.
+      const ausentes = aps.filter((a) => a.tipo_nc === 'EAC-AUSENTE' && a.acessorio);
+      const sobrando = aps.filter((a) => a.tipo_nc === 'EAC-SEMRC' && a.acessorio);
+      const pares = [];
+      for (const s of sobrando) for (const a of ausentes) {
+        const sc = similaridadeAcessorio(a.acessorio.descricao, s.acessorio.descricao);
+        if (sc > 0) pares.push({ a, s, sc });
+      }
+      pares.sort((x, y) => y.sc - x.sc);
+      const usados = new Set();
+      const trocadas = [];
+      for (const { a, s } of pares) {
+        if (usados.has(a) || usados.has(s)) continue;
+        usados.add(a); usados.add(s);
+        const ca = a.acessorio, cs = s.acessorio;
+        trocadas.push({
+          codigo: '', severidade: 'nao_conforme', camada: 1,
+          documento_afetado: 'Etiqueta Acessório × RC',
+          // O código da RC vem PRIMEIRO: é o que a tela de correção usa para anexar a etiqueta certa.
+          descricao: `Etiqueta trocada: a RC traz "${ca.descricao}" (${ca.codigo}), que ficou sem etiqueta, mas a pasta tem a etiqueta de "${cs.descricao}" (${cs.codigo}), que não consta na RC.`,
+          recomendacao: `Anexar a etiqueta de "${ca.descricao}" (${ca.codigo}) e remover a de "${cs.descricao}" (${cs.codigo}). Se o item embalado foi mesmo o ${cs.codigo}, corrigir a baixa na RC.`,
+          referencia_normativa: 'ISO 13485 §7.5.9 (rastreabilidade)',
+          tipo_nc: 'EAC-TROCADA', tipo_nome: TIPOS_NC['EAC-TROCADA'].nome, doc_chave: 'eac', doc_ref: ca.codigo,
+          doc_rotulo: `Etiqueta de acessório — ${ca.descricao} (${ca.codigo})`,
+          acessorio: ca, etiqueta_remover: cs.codigo,
+          ocorrencias: [a.descricao, s.descricao],
+          ...(a.setor_responsavel ? { setor_responsavel: a.setor_responsavel } : {}),
+        });
+      }
+      if (trocadas.length) {
+        // Entra no lugar da etiqueta ausente (mantém a ordem dos apontamentos).
+        const saida = [];
+        for (const ap of aps) {
+          if (!usados.has(ap)) { saida.push(ap); continue; }
+          const t = trocadas.find((x) => x.doc_ref === ap.acessorio?.codigo && ap.tipo_nc === 'EAC-AUSENTE');
+          if (t) saida.push(t);
+        }
+        aps = saida;
+      }
+
+      // 4) Mesmo documento + mesmo tipo → 1 NC, com as ocorrências.
+      //    Ressalva JÁ JUSTIFICADA não se junta a outra (a justificativa vale só para ela).
+      const grupos = new Map();
+      let seqJust = 0;
+      for (const ap of aps) {
+        // Responsáveis diferentes (ex.: tempo do Estágio 5 × do Estágio 50, executores
+        // distintos) ficam separados — cada um é cobrado de uma pessoa.
+        const chave = ap.justificativa ? `__just${++seqJust}`
+          : `${ap.doc_chave}|${ap.doc_ref}|${ap.tipo_nc}|${ap.setor_responsavel || ''}|${ap.estagio_responsavel ?? ''}`;
+        if (!grupos.has(chave)) grupos.set(chave, []);
+        grupos.get(chave).push(ap);
+      }
+      const final = [];
+      for (const grupo of grupos.values()) {
+        if (grupo.length === 1) { final.push(grupo[0]); continue; }
+        const base = { ...grupo[0] };
+        const ocorr = [];
+        for (const g of grupo) for (const o of (g.ocorrencias || [g.descricao])) if (o && !ocorr.includes(o)) ocorr.push(o);
+        base.ocorrencias = ocorr;
+        base.descricao = ocorr.join(' | ');
+        base.recomendacao = [...new Set(grupo.map((g) => g.recomendacao).filter(Boolean))].join(' ');
+        base.severidade = grupo.some((g) => g.severidade === 'nao_conforme') ? 'nao_conforme' : grupo[0].severidade;
+        const uniao = (k) => { const v = [...new Set(grupo.flatMap((g) => g[k] || []))]; if (v.length) base[k] = v; };
+        uniao('estagios'); uniao('inspecoes');
+        const ops = grupo.flatMap((g) => g.operacoes_flag || []); if (ops.length) base.operacoes_flag = ops;
+        // "Registro correto" só faz sentido quando é um valor só.
+        const sugs = [...new Set(grupo.map((g) => g.sugestao_correto).filter(Boolean))];
+        if (sugs.length === 1) base.sugestao_correto = sugs[0]; else delete base.sugestao_correto;
+        final.push(base);
+      }
+
+      // 5) Renumera NC-xx / R-xx na ordem final.
+      let nNC = 0, nR = 0;
+      for (const ap of final) ap.codigo = ap.severidade === 'nao_conforme' ? `NC-${String(++nNC).padStart(2, '0')}` : `R-${String(++nR).padStart(2, '0')}`;
+      return final;
+    }
+
     /* @@MOTOR_RELATORIO_FIM */
 
     const DASH_COLS = `id, status, modelo, numero_op, numero_serie, created_at, analise_origem_id, origem_analise, doc_substituido, motivo_reanalise, tipo_reanalise, ${SELECT_PARECER_LEVE}`;
@@ -6778,188 +6985,6 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
     function formatarDataBR(s) {
       const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
       return m ? `${m[3]}/${m[2]}/${m[1]}` : String(s == null ? '' : s);
-    }
-
-    /* ====================================================================
-       CONSOLIDAÇÃO DAS NÃO CONFORMIDADES — modelo "NC = tipo × documento"
-       (decidido com a GQ em 16/12/2026). As conferências continuam as mesmas;
-       aqui cada apontamento ganha tipo + documento e:
-         • mesmo documento + mesmo tipo  → 1 NC (ocorrências listadas);
-         • "código fora da Ficha" some se a mesma etiqueta já "não corresponde à RC";
-         • etiqueta ausente + etiqueta sem RC de itens parecidos → "etiqueta trocada".
-       O resultado do lote NÃO muda (vem do checklist das camadas).
-       ==================================================================== */
-    function classificarTipoNC(ap) {
-      if (ap.tipo_nc && TIPOS_NC[ap.tipo_nc]) return ap.tipo_nc;
-      const doc = String(ap.documento_afetado || '').trim();
-      const d = String(ap.descricao || '');
-      const t = (re) => re.test(d);
-      if (/^Ficha Mestre$/i.test(doc)) return t(/Conven[çc][ãa]o do N/i) ? 'CAD-SERIE' : 'CAD-INSPECAO';
-      if (doc === 'OP × Catálogo de Produtos') return 'CAD-DERIVACAO';
-      if (doc === 'Documentos do lote') return t(/identificar o produto/i) ? 'CAD-PRODUTO' : 'LOTE-SERIE';
-      if (doc === 'OP × Etiqueta × FORM') return 'LOTE-SERIE';
-      if (doc === 'OP × Ficha Mestre') return t(/C[óo]digo Sapiens da OP/i) ? 'OP-CODIGO' : 'OP-INSP-AUSENTE';
-      if (doc === 'OP × FORM-GQ-0047') return 'FORM-DATA';
-      if (/^FORM/i.test(doc)) return t(/s[ée]rie/i) ? 'FORM-SERIE' : t(/c[óo]pia controlada/i) ? 'FORM-COPIA' : 'FORM-REVISAO';
-      if (doc === 'OP') {
-        if (t(/n[ãa]o anexada ou n[ãa]o p[ôo]de ser parseada/i)) return 'OP-AUSENTE';
-        if (t(/c[óo]digos de barras de apontamento manual/i)) return 'OP-BARRAS';
-        if (t(/^Cronologia incoerente/i)) return 'OP-CRONO';
-        if (t(/duplicadas fora de ordem/i)) return 'OP-INSP-ORDEM';
-        if (t(/tempo esperado/i)) return 'OP-TEMPO';
-        if (t(/fora da aptid|n[ãa]o autorizado/i)) return 'OP-APTIDAO';
-        if (t(/Inspetor n[ãa]o cadastrado/i)) return 'CAD-INSPETOR';
-        if (t(/reprova/i)) return 'OP-REPROVADA';
-        if (t(/Medi[çc][õo]es/i)) return 'OP-MEDICAO';
-        if (t(/Data da concilia/i)) return 'OP-DATACONC';
-        if (t(/s[ée]rie/i)) return 'OP-SERIE';
-        return 'OP-OUTRO';
-      }
-      if (doc === 'RC') return t(/ausente ou n[ãa]o parse/i) ? 'RC-AUSENTE' : t(/componente\(s\) "N[ãa]o Conforme"/i) ? 'RC-COMPNC' : 'RC-OP';
-      if (doc === 'RC × Ficha Mestre') return t(/variantes presentes/i) ? 'RC-VARIANTES' : 'RC-BAIXA';
-      if (doc === 'RC × Etiqueta Acessório') return t(/sem n[úu]mero de lote/i) ? 'RC-SEMLOTE' : 'EAC-LOTE';
-      if (doc === 'Etiqueta Acessório × Análise') return 'EAC-AUSENTE';
-      if (doc === 'Etiqueta Acessório × RC') return 'EAC-SEMRC';
-      if (doc === 'Etiqueta Acessório × Ficha') return t(/Fabricante\/Fornecedor/i) ? 'EAC-FABRICANTE' : t(/n[ãa]o est[áa] cadastrado como acess[óo]rio/i) ? 'EAC-FICHA' : 'EAC-DESCRICAO';
-      if (doc === 'Etiqueta Acessório × Conciliação') return 'EAC-VALIDADE';
-      if (doc === 'Etiqueta Acessório') return t(/data de fabrica/i) ? 'EAC-DATAFAB' : 'EAC-BRANCO';
-      if (doc === 'Etiqueta Externa') {
-        if (t(/s[ée]rie/i)) return 'ETX-SERIE';
-        if (t(/Data de fabrica/i)) return 'ETX-DATAFAB';
-        if (t(/^Validade/i)) return 'ETX-VALIDADE';
-        return 'ETX-DADOS';
-      }
-      // Rótulos antigos (ex.: "Etiqueta × OP — Número de série divergente").
-      if (/etiqueta/i.test(doc) && !/acess/i.test(doc) && t(/s[ée]rie/i)) return 'ETX-SERIE';
-      return null;
-    }
-
-    // Código Sapiens do acessório citado no apontamento (ex.: "(DIV0046)" ou "código DIV0061").
-    function codigoAcessorioDoAp(ap) {
-      if (ap.acessorio?.codigo) return ap.acessorio.codigo;
-      const d = String(ap.descricao || '');
-      const m = d.match(/\(\s*([A-Z]{2,5}\d{3,6}[A-Z]?)\s*\)/) || d.match(/c[óo]digo\s+([A-Z]{2,5}\d{3,6}[A-Z]?)\b/i);
-      if (m) return m[1].toUpperCase();
-      const g = d.match(/Grupo alternativo "([^"]+)"/i);
-      return g ? `grupo:${g[1]}` : '';
-    }
-    // Nome do acessório citado (para o rótulo do documento).
-    function nomeAcessorioDoAp(ap, codigo) {
-      if (ap.acessorio?.descricao) return ap.acessorio.descricao;
-      if (!codigo) return '';
-      if (codigo.startsWith('grupo:')) return `grupo ${codigo.slice(6)}`;
-      const d = String(ap.descricao || '');
-      const m = d.match(new RegExp(`([^()"]{2,90}?)"?\\s*\\(\\s*${codigo}\\s*\\)`));
-      if (!m) return '';
-      return m[1].replace(/^.*?\bacess[óo]rio\s+(obrigat[óo]rio\s+|est[ée]ril\s+)?"?/i, '').replace(/^.*?etiqueta\s+"?/i, '').trim();
-    }
-
-    // Palavras "de conteúdo" de uma descrição de acessório, sem números/unidades
-    // (12V, 24V, 15 mm…) — para reconhecer que duas etiquetas são do mesmo tipo de item.
-    function palavrasAcessorio(desc) {
-      const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'com', 'e', 'em', 'a', 'o', 'padrao']);
-      return new Set(String(desc || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-        .split(/[^a-z0-9]+/).filter((w) => w && !/\d/.test(w) && w.length > 1 && !PARADAS.has(w) && !['v', 'mm', 'cm', 'm', 'w', 'hz'].includes(w)));
-    }
-    function similaridadeAcessorio(a, b) {
-      const A = palavrasAcessorio(a), B = palavrasAcessorio(b);
-      if (!A.size || !B.size) return 0;
-      const comuns = [...A].filter((w) => B.has(w)).length;
-      const jac = comuns / (A.size + B.size - comuns);
-      if (comuns >= 2 && jac >= 0.5) return jac;
-      if (A.size === 1 && B.size === 1 && comuns === 1) return 1;
-      return 0;
-    }
-
-    function consolidarApontamentos(lista) {
-      // 1) Tipo e documento de cada apontamento
-      let aps = (lista || []).map((ap) => {
-        const tipo = classificarTipoNC(ap);
-        const info = tipo ? TIPOS_NC[tipo] : null;
-        const docChave = info ? info.doc : 'outros';
-        const ref = docChave === 'eac' ? codigoAcessorioDoAp(ap) : '';
-        const nomeAc = docChave === 'eac' ? nomeAcessorioDoAp(ap, ref) : '';
-        const rotulo = docChave === 'eac'
-          ? `Etiqueta de acessório — ${nomeAc ? nomeAc + ' ' : ''}${ref && !ref.startsWith('grupo:') ? `(${ref})` : ''}`.trim()
-          : (ROTULO_DOC_NC[docChave] || ap.documento_afetado || 'Documento');
-        return { ...ap, tipo_nc: tipo || 'OUTRO', tipo_nome: info ? info.nome : (ap.documento_afetado || 'Outro'), doc_chave: docChave, doc_ref: ref, doc_rotulo: rotulo };
-      });
-
-      // 2) Mesmo fato visto duas vezes: "código fora da Ficha" quando a MESMA etiqueta
-      //    já "não corresponde à RC" (o texto desta já diz que o código não está na Ficha).
-      const semRCcods = new Set(aps.filter((a) => a.tipo_nc === 'EAC-SEMRC').map((a) => a.doc_ref));
-      aps = aps.filter((a) => !(a.tipo_nc === 'EAC-FICHA' && semRCcods.has(a.doc_ref)));
-
-      // 3) Etiqueta trocada: acessório da RC SEM etiqueta + etiqueta SEM RC de item parecido.
-      const ausentes = aps.filter((a) => a.tipo_nc === 'EAC-AUSENTE' && a.acessorio);
-      const sobrando = aps.filter((a) => a.tipo_nc === 'EAC-SEMRC' && a.acessorio);
-      const pares = [];
-      for (const s of sobrando) for (const a of ausentes) {
-        const sc = similaridadeAcessorio(a.acessorio.descricao, s.acessorio.descricao);
-        if (sc > 0) pares.push({ a, s, sc });
-      }
-      pares.sort((x, y) => y.sc - x.sc);
-      const usados = new Set();
-      const trocadas = [];
-      for (const { a, s } of pares) {
-        if (usados.has(a) || usados.has(s)) continue;
-        usados.add(a); usados.add(s);
-        const ca = a.acessorio, cs = s.acessorio;
-        trocadas.push({
-          codigo: '', severidade: 'nao_conforme', camada: 1,
-          documento_afetado: 'Etiqueta Acessório × RC',
-          // O código da RC vem PRIMEIRO: é o que a tela de correção usa para anexar a etiqueta certa.
-          descricao: `Etiqueta trocada: a RC traz "${ca.descricao}" (${ca.codigo}), que ficou sem etiqueta, mas a pasta tem a etiqueta de "${cs.descricao}" (${cs.codigo}), que não consta na RC.`,
-          recomendacao: `Anexar a etiqueta de "${ca.descricao}" (${ca.codigo}) e remover a de "${cs.descricao}" (${cs.codigo}). Se o item embalado foi mesmo o ${cs.codigo}, corrigir a baixa na RC.`,
-          referencia_normativa: 'ISO 13485 §7.5.9 (rastreabilidade)',
-          tipo_nc: 'EAC-TROCADA', tipo_nome: TIPOS_NC['EAC-TROCADA'].nome, doc_chave: 'eac', doc_ref: ca.codigo,
-          doc_rotulo: `Etiqueta de acessório — ${ca.descricao} (${ca.codigo})`,
-          acessorio: ca, etiqueta_remover: cs.codigo,
-          ocorrencias: [a.descricao, s.descricao],
-          ...(a.setor_responsavel ? { setor_responsavel: a.setor_responsavel } : {}),
-        });
-      }
-      if (trocadas.length) {
-        // Entra no lugar da etiqueta ausente (mantém a ordem dos apontamentos).
-        const saida = [];
-        for (const ap of aps) {
-          if (!usados.has(ap)) { saida.push(ap); continue; }
-          const t = trocadas.find((x) => x.doc_ref === ap.acessorio?.codigo && ap.tipo_nc === 'EAC-AUSENTE');
-          if (t) saida.push(t);
-        }
-        aps = saida;
-      }
-
-      // 4) Mesmo documento + mesmo tipo → 1 NC, com as ocorrências.
-      const grupos = new Map();
-      for (const ap of aps) {
-        const chave = `${ap.doc_chave}|${ap.doc_ref}|${ap.tipo_nc}`;
-        if (!grupos.has(chave)) grupos.set(chave, []);
-        grupos.get(chave).push(ap);
-      }
-      const final = [];
-      for (const grupo of grupos.values()) {
-        if (grupo.length === 1) { final.push(grupo[0]); continue; }
-        const base = { ...grupo[0] };
-        const ocorr = [];
-        for (const g of grupo) for (const o of (g.ocorrencias || [g.descricao])) if (o && !ocorr.includes(o)) ocorr.push(o);
-        base.ocorrencias = ocorr;
-        base.descricao = ocorr.join(' | ');
-        base.recomendacao = [...new Set(grupo.map((g) => g.recomendacao).filter(Boolean))].join(' ');
-        base.severidade = grupo.some((g) => g.severidade === 'nao_conforme') ? 'nao_conforme' : grupo[0].severidade;
-        const uniao = (k) => { const v = [...new Set(grupo.flatMap((g) => g[k] || []))]; if (v.length) base[k] = v; };
-        uniao('estagios'); uniao('inspecoes');
-        const ops = grupo.flatMap((g) => g.operacoes_flag || []); if (ops.length) base.operacoes_flag = ops;
-        // "Registro correto" só faz sentido quando é um valor só.
-        const sugs = [...new Set(grupo.map((g) => g.sugestao_correto).filter(Boolean))];
-        if (sugs.length === 1) base.sugestao_correto = sugs[0]; else delete base.sugestao_correto;
-        final.push(base);
-      }
-
-      // 5) Renumera NC-xx / R-xx na ordem final.
-      let nNC = 0, nR = 0;
-      for (const ap of final) ap.codigo = ap.severidade === 'nao_conforme' ? `NC-${String(++nNC).padStart(2, '0')}` : `R-${String(++nR).padStart(2, '0')}`;
-      return final;
     }
 
     function analisarConciliacao({ docs, produto, identificacao, corpus, formApprovalDate, opReprocessoAnexado = false, rncAnexado = false, operadores = [], temposEstagio = [] }) {
