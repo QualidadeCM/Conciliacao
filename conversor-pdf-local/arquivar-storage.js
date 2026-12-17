@@ -132,7 +132,7 @@ async function restaurarMarcas() {
       if (++feitos % 200 === 0) console.log(`  ${feitos}/${pend.length}`);
     });
     const faltam = arquivos.filter((a) => !copiado(a)).length;
-    console.log(faltam === 0 ? 'Tudo copiado e conferido. Pode seguir para --liberar.' : `Atenção: ${faltam} arquivo(s) sem cópia conferida (${falhas} falha(s)). Rode de novo.`);
+    console.log(faltam === 0 ? 'Tudo copiado e conferido. (Não rode --liberar enquanto a migração para o SCM não for validada.)' : `Atenção: ${faltam} arquivo(s) sem cópia conferida (${falhas} falha(s)). Rode de novo.`);
     return;
   }
 

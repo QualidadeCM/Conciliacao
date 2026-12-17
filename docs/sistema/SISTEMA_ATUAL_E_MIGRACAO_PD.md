@@ -1,7 +1,7 @@
 # Plataforma de Conciliação da Produção — Como funciona hoje e o que o P&D precisa para a migração
 
 **Empresa:** Confiance Medical · **Área dona:** Garantia da Qualidade (GQ) · **Responsável:** Maria Luiza Zaccur
-**Para:** P&D Software · **Data:** 19/11/2026
+**Para:** P&D Software · **Data:** 19/11/2026 · **Atualizado em:** 17/12/2026 (extração, fluxos, modelo de NC, pacote sem ZIP no Storage)
 **Repositório:** `github.com/QualidadeCM/Conciliacao` (pasta `C:\conciliacao`)
 
 Este documento substitui `DOCUMENTACAO_COMPLETA_SISTEMA.md`, `PLANO_MIGRACAO_P&D_SOFTWARE`, `PLANO_MIGRACAO_SCM.md`, `AUDITORIA_PADRAO_CONFIANCE.md`, `ESPEC_PD_PACOTE_SERVIDOR_E_PDF_LOCAL.md` e `COMO_FUNCIONA_TENDENCIA_E_REINCIDENCIA.md`. Eles foram removidos do repositório e continuam no histórico do git.
@@ -79,6 +79,68 @@ Equipe da GQ, gestores do PCP e do Almoxarifado, Responsável Técnico e Respons
 - **Responsável pela correção em casos específicos:**
   - **cronologia incoerente:** a causa é do inspetor; quem corrige é o executor do Estágio 60;
   - **código de barras de apontamento:** a causa é do executor do estágio; quem corrige é o PCP (Estágio 60).
+- **NC = tipo de erro × documento** (desde 16/12/2026): cada NC pertence ao documento que precisa ser corrigido; o mesmo tipo repetido no mesmo documento é 1 NC; o mesmo fato visto por várias conferências é 1 NC (ver 3.3 e `MELHORIAS_E_CORRECOES.md`).
+
+### 1.5 Fluxos do sistema
+
+Os diagramas abaixo estão em Mermaid (o GitHub mostra como desenho).
+
+**a) Fluxo de um lote, do Sapiens à liberação**
+
+```mermaid
+flowchart TD
+    A[Lote conciliado no Sapiens<br/>Estágio 60] --> B[GQ importa a planilha de OPs pendentes<br/>Análise → Buscar OPs]
+    B --> C[GQ envia a pasta do lote<br/>individual ou várias pastas em fila]
+    C --> D[Plataforma lê os documentos no navegador<br/>OP, RC, etiquetas, FORM]
+    D --> E{Produto no catálogo<br/>e Ficha Mestre apta?}
+    E -- Não --> E1[Bloqueia: cadastrar produto/Ficha<br/>e analisar de novo]
+    E -- Sim --> F{Lote já tem análise?}
+    F -- Sim --> F1[Pergunta: reanálise por documentos corrigidos<br/>ou por erro da plataforma]
+    F -- Não --> G
+    F1 --> G[Motor: 3 camadas de conferência<br/>+ consolidação das NCs por documento]
+    G --> H[Grava a análise e o parecer<br/>gera FORM-GQ-0047 e OP anotada]
+    H --> I{Resultado}
+    I -- Conforme --> L[Baixar pacote → pasta da rede<br/>Pendente de Assinatura / mês]
+    I -- Ressalva --> J[RT justifica as ressalvas] --> L
+    I -- Não conforme --> K[Envio ao Slack: PCP ou Almoxarifado<br/>menciona executor do Est. 50 / 60<br/>prazo 1 ou 3 dias úteis]
+    K --> K1[Setor corrige o documento] --> K2[GQ reanalisa: Corrigir no parecer<br/>ou Reanalisar documentos corrigidos] --> G
+    L --> M[RT assina os PDFs na pasta da rede]
+    M --> N[Varredura diária das NFs de venda<br/>liga série × NF]
+    H --> O[Indicadores: Dashboard e relatório mensal automático]
+```
+
+**b) Telas e navegação**
+
+```mermaid
+flowchart LR
+    MENU((Menu)) --> DASH[Dashboard<br/>indicadores, tendência, retorno das correções, relatórios]
+    MENU --> AN[Análise<br/>fila de OPs, nova análise, várias pastas]
+    MENU --> HIST[Histórico<br/>filtros, exportações, reanálise, envio em pacote, baixar pendentes]
+    MENU --> NF[NFs de venda<br/>vinculadas, sem NF, saiu em aberto, não lidas]
+    MENU --> CAD[Cadastro<br/>catálogo, Fichas Mestres, tempos de estágio, template FORM]
+    MENU --> SOL[Solicitações *]
+    MENU --> LOG[Histórico de alterações]
+    MENU --> CFG[Configurações<br/>pasta do pacote, usuários *, operadores, NFs, Slack, relatórios]
+    AN --> PAR[Parecer<br/>críticas por documento, justificar, corrigir, Slack, baixar pacote]
+    HIST --> PAR
+    DASH --> PAR
+    PAR -->|Refazer / Corrigir| AN
+```
+\* Deixam de existir na migração (substituídos pelo SCM).
+
+**c) Componentes e dados (hoje)**
+
+```mermaid
+flowchart LR
+    NAV[Navegador<br/>plataforma.html<br/>motor de análise + telas] -->|leitura/gravação direta| SB[(Supabase<br/>Postgres + Auth + Storage)]
+    NAV -->|converter PDF, salvar pacote,<br/>Slack, varrer NFs| SRV[Serviço local Node/PM2<br/>conversor-pdf-local]
+    SRV --> REDE[[Pasta da rede<br/>pacotes e relatórios]]
+    SRV --> DANFE[[Pasta das NFs - DANFE]]
+    SRV --> SLACK[Slack - webhooks]
+    SRV -->|relatório mensal e varredura| SB
+```
+
+Na arquitetura alvo (seção 9), o navegador deixa de acessar o banco: tudo passa pela API REST do servidor, com MySQL local e autenticação do SCM.
 
 ---
 
@@ -518,28 +580,33 @@ Todos devem ser eliminados na migração.
 
 ## 6. Dados
 
-### 6.1 Volume (18/11/2026)
+### 6.1 Volume (backup de 04/12/2026 e cópia do Storage de 17/12/2026)
 
-**Banco:** 69 MB no total.
+**Banco:** ~15 MB no `pg_dump` do schema `public` (o espaço reservado no Supabase é maior).
 
-| Tabela | Linhas | Tamanho |
-|---|---|---|
-| `analises` | ~1.850 | 26 MB, quase tudo no `parecer_completo` |
-| `nfs_venda` | ~3.900 | — |
-| `nfs_venda_falhas` | ~4.200 | — |
-| `logs_atividade` | ~1.900 | — |
-| `apontamentos` | ~600 | — |
-
-**Storage:** ~1,4 GB, em ~9.700 arquivos.
-
-| Conteúdo | Tamanho |
+| Tabela | Linhas (04/12) |
 |---|---|
-| Originais de análises vigentes | 490 MB |
-| ZIPs de análises vigentes | 507 MB |
-| Originais de análises substituídas | 246 MB |
-| Arquivos de análises que não existem mais (órfãos) | 164 MB |
+| `analises` | 2.010 (2.117 em 16/12), quase tudo no `parecer_completo` |
+| `nfs_venda` | 4.059 |
+| `nfs_venda_falhas` | 4.409 |
+| `logs_atividade` | 2.289 |
+| `apontamentos` | 682 |
+| `correcoes_solicitadas` | 221 |
+| `envios_pacote` | 202 |
+| `fichas_mestres` / `fichas_mestres_versoes` / `acessorios_aplicaveis` | 181 / 78 / 132 |
+| `produtos` / `operadores` / `tempos_estagio` | 124 / 31 / 36 |
+| Usuários do login (`auth.users`) | 4 |
 
-O Supabase bloqueou o Storage em 18/11/2026 por passar da cota do plano gratuito. A empresa vai pagar um mês para extrair os dados.
+**Arquivos (bucket `pacotes-analise`):** a cópia completa tem **11.821 arquivos, 1.782 MB** (17/12/2026), em `C:\conciliacao-backup\pacotes-analise`, na estrutura `<id da análise>/originais/...` e `<id da análise>/<pacote>.zip`.
+
+| Conteúdo | Tamanho | Onde está |
+|---|---|---|
+| Originais de análises vigentes | ~610 MB | cópia local **e** Supabase |
+| ZIPs de pacotes (877 arquivos) | 680 MB | **só na cópia local** |
+| Originais de análises substituídas | 317 MB | **só na cópia local** |
+| Arquivos de análises que não existem mais | 174 MB | **só na cópia local** |
+
+Histórico: o Supabase bloqueou o Storage em 18/11/2026 (cota do plano gratuito) e a empresa passou para o plano pago. Em 17/12/2026, **depois da cópia conferida (mesmo tamanho, arquivo a arquivo)**, foi rodado `arquivar-storage.js --liberar --executar`, que tirou do Supabase os ZIPs, os originais de análises substituídas e os arquivos órfãos (5.691 arquivos, 1.172 MB). Desde então o ZIP do pacote não é mais guardado (item E3). **A fonte completa dos arquivos para a migração é a cópia local, não o Supabase.**
 
 ### 6.2 Tabelas
 
@@ -565,8 +632,13 @@ O Supabase bloqueou o Storage em 18/11/2026 por passar da cota do plano gratuito
 | `documentos_analise`, `v_dashboard_stats` e tabelas antigas da BOM/roteiro | Sem uso | Não |
 
 **Buckets:**
-- `pacotes-analise`: originais e ZIP. Migrar só os originais; o ZIP pode ser gerado de novo.
-- `form-templates`: template do FORM. Migrar.
+- `pacotes-analise`: originais (e, nas análises antigas, ZIPs). Migrar só os originais das análises vigentes; o ZIP pode ser gerado de novo. Fonte: a cópia local (ver 6.1).
+- `form-templates`: template do FORM (1 arquivo). Migrar — vem dentro do ZIP do `backup-banco.js`, pasta `storage_form-templates`.
+- `documentos-analise` e `relatorios`: sem uso / regeneráveis. Não migrar.
+
+**Campos que mudaram de significado em dezembro/2026:**
+- `pacote_zip_uploaded_at` (+ `pacote_zip_filename`, `pacote_zip_size`) = **marca de "pacote baixado"** (salvo na pasta da rede). `pacote_zip_path` só existe em análises antigas e hoje fica nulo. "Pendente" = sem a marca.
+- `parecer_completo.apontamentos[]` agora traz `tipo_nc`, `tipo_nome`, `doc_chave`, `doc_ref`, `doc_rotulo` e, quando consolidado, `ocorrencias[]` e `etiqueta_remover` (modelo "NC = tipo × documento", 16/12/2026). As análises antigas da plataforma foram reprocessadas para o mesmo formato (`reprocessar-ncs.js`); as manuais não.
 
 ### 6.3 Pontos de atenção nos dados
 
@@ -579,19 +651,23 @@ O Supabase bloqueou o Storage em 18/11/2026 por passar da cota do plano gratuito
 
 ## 7. Documentos de referência que ficam no repositório
 
+Índice geral: `README.md` na raiz do repositório.
+
 | Arquivo | Para quê |
 |---|---|
-| `MELHORIAS_E_CORRECOES.md` | Melhorias e correções para decisão. Os itens marcados "Migração" são requisitos |
-| `CLASSIFICACAO_VERIFICACOES_NC_RESSALVA.md` | Severidade de cada verificação |
-| `PROTOCOLO_AGENTE_CONCILIACAO.md` | Protocolo de conciliação (base normativa) |
-| `FORM-GQ-0047_Rev9_mapa_celulas.md` | Mapa de células do FORM |
-| `MANUAL_DE_USO.md` | Manual da usuária |
-| `MIGRAR_PLATAFORMA_PARA_SERVIDOR.md` | Implantação atual no servidor (TI) |
-| `COMO_CONFIGURAR_ALERTA_SLACK.md` | Configuração do Slack |
+| `docs/sistema/MELHORIAS_E_CORRECOES.md` | Melhorias e correções para decisão. Os itens marcados "Migração" são requisitos; inclui o "Modelo de NC por documento" |
+| `docs/regras/CLASSIFICACAO_VERIFICACOES_NC_RESSALVA.md` | Severidade de cada verificação e como as NCs são contadas |
+| `docs/regras/PROTOCOLO_AGENTE_CONCILIACAO.md` | Protocolo de conciliação (base normativa) |
+| `docs/regras/FORM-GQ-0047_Rev9_mapa_celulas.md` | Mapa de células do FORM |
+| `docs/manual/MANUAL_DE_USO.md` | Manual da usuária |
+| `docs/sistema/MIGRAR_PLATAFORMA_PARA_SERVIDOR.md` | Implantação atual no servidor (TI) |
+| `docs/regras/COMO_CONFIGURAR_ALERTA_SLACK.md` | Configuração do Slack |
 | `conversor-pdf-local/README.md` e `MIGRAR_SERVICO_PARA_SERVIDOR.md` | Serviço local |
-| `migration-*.sql` | Histórico de mudanças no banco (a estrutura real vem do dump; ver 9.1) |
-| `diagnostico-espaco-supabase.sql` | Diagnóstico de espaço |
-| PDFs e planilhas de exemplo | Documentos reais para testes: `OP_6819_*`, `RC_6819.pdf`, etiquetas `.docx`, `Ficha_Mestre_CM-LED.pdf`, `Template_Fichas_Mestres.xlsx`, FORM-GQ-0085, Manual de Conciliação, Guia para Análise da OP, Instrução do Projeto |
+| `conversor-pdf-local/backup-banco.js`, `arquivar-storage.js`, `reprocessar-ncs.js` | Extração dos dados, cópia dos arquivos e reprocessamento das NCs |
+| `sql/migrations/migration-*.sql` | Histórico de mudanças no banco (a estrutura real vem do dump; ver 9.1) |
+| `sql/backup/extrair-estrutura-banco.sql` | Estrutura real do banco em JSON |
+| `sql/manutencao/*.sql` | Consultas e correções pontuais (espaço, convenção de série etc.) |
+| `referencias/` | Documentos reais para testes: `OP_6819_*`, `RC_6819.pdf`, etiquetas `.docx`, `Ficha_Mestre_CM-LED.pdf`, `Template_Fichas_Mestres.xlsx`, FORM-GQ-0085, Manual de Conciliação, Guia para Análise da OP, Instrução do Projeto |
 
 ---
 
@@ -618,7 +694,7 @@ O Supabase bloqueou o Storage em 18/11/2026 por passar da cota do plano gratuito
 | MySQL no servidor local | Não atende: Supabase (Postgres na nuvem) | Ver 9.3 |
 | API REST `/SIGLA/api/v1/` | Não atende: o navegador acessa o banco direto | Ver 9.4 |
 | Proibido nuvem | Não atende: Supabase, CloudConvert, CDNs, Google Fonts | Eliminar todos |
-| Arquivos no servidor local | Parcial: o pacote vai para a rede; originais e ZIP estão no Supabase | Ver 9.5 |
+| Arquivos no servidor local | Parcial: o pacote vai para a rede; os originais estão no Supabase (o ZIP não é mais guardado desde 17/12/2026) | Ver 9.5 |
 | Autenticação pelo SCM | Não atende: login próprio | Ver 10 |
 | 3 níveis de permissão | Não atende: 5 cargos e 19 permissões | Ver 10.3 |
 | localStorage só para a sessão do SCM | Não atende: tema, menu, pasta de destino | Tema pode ir para preferência no backend ou ser aceito como exceção (decidir); pasta de destino só no backend |
@@ -629,18 +705,23 @@ O Supabase bloqueou o Storage em 18/11/2026 por passar da cota do plano gratuito
 
 ## 9. Arquitetura alvo
 
-### 9.1 Extração dos dados do Supabase (no mês pago)
+### 9.1 Extração dos dados do Supabase
 
-Fazer nesta ordem e **conferir antes de cancelar o plano**:
+**Pacote de extração entregue ao P&D** (gerado no mesmo dia, depois de parar o uso da plataforma, para não entrar análise nova no meio):
 
-1. **Estrutura real do banco:** `pg_dump --schema-only`. As migrations soltas não descrevem o estado atual com segurança.
-2. **Dados completos:** dump de todas as tabelas. O `backup-banco.js` atual **não inclui `correcoes_solicitadas`**; incluir.
-3. **Usuários:** `auth.users` (id, e-mail, nome) para o de-para com o SCM.
-4. **Arquivos:**
-   - `arquivar-storage.js --arquivar`: copia o bucket `pacotes-analise` para o servidor, conferindo o tamanho de cada arquivo;
-   - baixar também `form-templates/current.xlsx`.
-5. **Conferência:** contagem de linhas por tabela e de arquivos por bucket, origem × destino.
-6. **Depois da migração validada:** apagar o projeto Supabase, o que invalida as chaves expostas.
+| # | Item | Como é gerado | Arquivo entregue |
+|---|---|---|---|
+| 1 | Estrutura do banco | `sql/backup/extrair-estrutura-banco.sql` no SQL Editor → "Copy as JSON" | `estrutura-banco.json` |
+| 2 | Dump nativo (estrutura + dados do `public`) | `pg_dump` pelo Session pooler, formato custom | `banco-public.dump` (restaurar com `pg_restore`, Postgres 17+) |
+| 3 | Dados em JSON + usuários + template do FORM | `node backup-banco.js "<pasta>"` | `backup-conciliacao-AAAA-MM-DD_HHMM.zip` (inclui `_MANIFESTO.json`, `auth_usuarios.json`, `storage_form-templates/`) |
+| 4 | Arquivos | `node arquivar-storage.js --arquivar --pasta "<pasta>"` (só copia o que falta) | pasta `pacotes-analise/` |
+| 5 | Conferência | `_MANIFESTO.json`: `erros` vazio e todas as tabelas com `"confere": true`; o `--arquivar` termina com "Tudo copiado e conferido" | — |
+
+Observações:
+- **O `--liberar` já foi executado em 17/12/2026** (depois da cópia conferida). Por isso o Supabase não tem mais os ZIPs, os originais de análises substituídas nem os órfãos: a fonte completa dos arquivos é a pasta `pacotes-analise/` copiada (ver 6.1). Não rodar `--liberar` de novo até a migração ser validada.
+- O `backup-banco.js` atual já inclui `correcoes_solicitadas` (descobre todas as tabelas sozinho), confere a contagem com o banco e traz `auth.users` sem senha.
+- Os ids em `created_by`, `enviado_por_id`, `justificada_por` etc. são do Supabase Auth: usar `auth_usuarios.json` para o de-para com o SCM.
+- **Depois da migração validada:** apagar o projeto Supabase, o que invalida as chaves expostas.
 
 ### 9.2 Frontend
 
@@ -786,5 +867,5 @@ Itens de `MELHORIAS_E_CORRECOES.md` que precisam de decisão antes de o P&D espe
 - **A2** (estágio ausente: NC ou ressalva), **A8** (regra de severidade), **A14**, **A16**;
 - **C1** (unidade dos gráficos: lotes);
 - **D1 a D3**, **D6**, **D8**, **D9**, **D13**, **D17** (telas e recursos que saem);
-- **E1** (apontamentos: fonte única), **E3** (não guardar ZIP), **E7** (operações livres);
+- **E1** (apontamentos: fonte única), **E7** (operações livres); (**E3** — não guardar ZIP — já aplicado em 17/12/2026);
 - o **Slack** é permitido pela regra da empresa? Se não, o P&D precisa prever outro canal de alerta.
