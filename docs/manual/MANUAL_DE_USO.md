@@ -122,7 +122,9 @@ resume o cenário.
 com documentos corrigidos; **Refazer — erro da plataforma** reanalisa com os
 mesmos documentos e exige o motivo (fica registrado e a reanálise não é
 contada como correção).
-- **Exportar p/ auditoria** — formato específico para auditoria externa.
+- **Exportar p/ auditoria** — formato específico para auditoria externa. Lista os
+  lotes cujo pacote já foi baixado; o pacote de cada um é gerado na hora (alguns
+  segundos por lote — não feche a aba durante a geração).
 - **Backup mensal** — gera um arquivo de backup das análises do mês.
 
 ---

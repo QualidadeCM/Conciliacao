@@ -1023,6 +1023,11 @@
       if (error) throw error;
       return (data && data[0] && data[0].parecer_completo) || null;
     }
+    // E3 (17/12/2026): o ZIP do pacote NÃO é mais guardado no Supabase. "Pacote já
+    // baixado" passa a ser a marca pacote_zip_uploaded_at (data em que o pacote foi
+    // gerado/salvo na rede) — pacote_zip_path só existe nas análises antigas que ainda
+    // têm o ZIP no Storage.
+    const pacoteJaBaixado = (a) => !!(a && (a.pacote_zip_uploaded_at || a.pacote_zip_path));
     // Garante o parecer completo antes de abrir/editar (nunca regravar um parecer leve!).
     async function comParecerCompleto(a) {
       if (!a || !a.parecer_completo || !a.parecer_completo._parcial) return a;
@@ -11199,7 +11204,7 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
       return { imediata: imediata.join(' '), causa: causa.join(' ') };
     }
 
-    function ParecerView({ parecer: parecerInicial, onBack, backLabel = 'Nova análise', backIcon = 'plus', allowDelete = false, onDelete, analiseId, dataAnalise, autoBaixar = false, onAutoBaixarDone, onAutoBaixarErro, nav }) {
+    function ParecerView({ parecer: parecerInicial, onBack, backLabel = 'Nova análise', backIcon = 'plus', allowDelete = false, onDelete, analiseId, dataAnalise, autoBaixar = false, onAutoBaixarDone, onAutoBaixarErro, nav, coletarPacote = null }) {
       const toast = useToast();
       const { perfil: usuarioAtual, can, isAdmin } = usePerm();
       const { pedirOuExecutar } = useSolic();
@@ -12328,6 +12333,9 @@ ${parecer.parecer_tecnico ? `
         setZipStage('Empacotando ZIP…');
         const blob = await zip.generateAsync({ type: 'blob' });
         const fileName = `${packBaseName}.zip`;
+        // E3: exportação para auditoria — só entrega o ZIP gerado para quem pediu; não grava
+        // na rede, não baixa pelo navegador e não mexe na marca de "pacote baixado".
+        if (coletarPacote) { await coletarPacote(blob, fileName); return; }
         // Grava na pasta configurada (Configurações) através do SERVIÇO LOCAL — que tem
         // acesso real ao filesystem (o navegador não consegue no drive de rede). Se a
         // pasta não estiver configurada ou o serviço falhar, cai no download padrão.
@@ -12423,52 +12431,26 @@ ${parecer.parecer_tecnico ? `
         if (!salvouViaServico) triggerDownload(blob, fileName);
         registrarLog(usuarioAtual, 'baixar_pacote', 'analise', refLote, `${usuarioAtual?.nome_completo || usuarioAtual?.email || 'Usuário'} baixou o pacote da OP ${opNum}`);
 
-        // 7) Em paralelo: faz upload do ZIP pro Storage e salva o caminho na
-        //    análise — permite re-download do Histórico sem regenerar (decisão 18/06/2026)
+        // 7) Marca o pacote como BAIXADO na análise (E3, 17/12/2026): o ZIP NÃO é mais
+        //    guardado no Supabase (ocupava o Storage); quando precisar de novo, é gerado
+        //    na hora a partir dos documentos guardados. A marca é pacote_zip_uploaded_at.
         // Usa o id da análise ATUAL do parecer (após reanálise, o parecer é a nova
         // análise conforme — é NELA que o pacote deve ser marcado, senão o Histórico
         // mostra a nova análise como "pendente de download").
         const aidPacote = parecer?._analiseId || analiseId;
         if (aidPacote) {
           try {
-            setZipStage('Salvando pacote no banco…');
-            const aId = aidPacote;
-            const path = `${aId}/${fileName}`;
-            const { error: upErr } = await supabase.storage
-              .from('pacotes-analise')
-              .upload(path, blob, {
-                contentType: 'application/zip',
-                upsert: true,
-              });
-            if (upErr) {
-              // Diagnóstico amigável dos dois erros mais comuns
-              const msg = String(upErr.message || upErr);
-              if (/bucket.*not.*found|not.*exist/i.test(msg)) {
-                alert('Aviso: o pacote foi baixado, mas o bucket "pacotes-analise" não existe no Supabase. Rode migration-pacote-zip-storage.sql no Supabase Studio para que o histórico mantenha o pacote como backup.');
-              } else {
-                alert('Aviso: o pacote foi baixado, mas falhou ao salvar no banco como backup: ' + msg);
-              }
-              throw upErr;
-            }
             const { error: dbErr } = await supabase.from('analises').update({
-              pacote_zip_path: path,
+              pacote_zip_path: null,
               pacote_zip_filename: fileName,
               pacote_zip_size: blob.size,
               pacote_zip_uploaded_at: new Date().toISOString(),
-            }).eq('id', aId);
-            if (dbErr) {
-              const msg = String(dbErr.message || dbErr);
-              if (/column.*pacote_zip|does not exist/i.test(msg)) {
-                alert('Aviso: o pacote foi baixado, mas a coluna pacote_zip_path não existe em analises. Rode migration-pacote-zip-storage.sql no Supabase Studio.');
-              } else {
-                alert('Aviso: o pacote foi baixado, mas falhou ao registrar no banco: ' + msg);
-              }
-              throw dbErr;
-            }
-            // Atualiza o parecer local pra UI refletir
-            setParecer((p) => ({ ...p, pacote_zip_path: path, pacote_zip_filename: fileName, pacote_zip_size: blob.size }));
+            }).eq('id', aidPacote);
+            if (dbErr) throw dbErr;
+            setParecer((p) => ({ ...p, pacote_zip_filename: fileName, pacote_zip_size: blob.size }));
           } catch (e) {
-            console.warn('Falha ao salvar ZIP no Storage (download local OK):', e);
+            console.warn('Falha ao marcar o pacote como baixado:', e);
+            toast.error('O pacote foi gerado, mas não foi possível marcá-lo como baixado no Histórico: ' + (e?.message || e), { duration: 10000 });
           }
         }
         } catch (e) {
@@ -16076,8 +16058,71 @@ ${parecer.parecer_tecnico ? `
       useEffect(() => { if (open) setSelecionadas(new Set()); }, [open]);
 
       const MAX_BATCH = 50;
-      const todasComPacote = (analisesDisponiveis || []).filter((a) => !!a.pacote_zip_path);
-      const semPacote = (analisesDisponiveis || []).filter((a) => !a.pacote_zip_path).length;
+      // E3 (17/12/2026): os pacotes não ficam mais guardados no Supabase — entram aqui os
+      // lotes cujo pacote já foi baixado; o ZIP de cada um é GERADO NA HORA (ou, nas
+      // análises antigas que ainda têm o ZIP no Storage, baixado de lá).
+      const todasComPacote = (analisesDisponiveis || []).filter((a) => a.origem_analise !== 'manual' && pacoteJaBaixado(a));
+      const semPacote = (analisesDisponiveis || []).filter((a) => a.origem_analise !== 'manual' && !pacoteJaBaixado(a)).length;
+      // Geração sequencial: { lista, idx, zip, linhas } — o pacote de cada lote é gerado por
+      // um ParecerView oculto (o mesmo do "Baixar pacote"), entregando o ZIP para cá.
+      const execRef = useRef(null);
+      const [execIdx, setExecIdx] = useState(-1);
+      const [execAtual, setExecAtual] = useState(null); // { id, pc }
+
+      const pastaDo = (a) => `OP_${a.numero_op || 'semOP'}_${(a.numero_serie || 'semSerie').replace(/[^\w\d-]+/g, '_')}`;
+      const finalizarAuditoria = async () => {
+        const ex = execRef.current;
+        if (!ex) return;
+        try {
+          ex.zip.file('SUMARIO_AUDITORIA.txt', ex.linhas.join('\n'));
+          setProgress({ feito: ex.lista.length, total: ex.lista.length, msg: 'Gerando ZIP final…' });
+          const blob = await ex.zip.generateAsync({ type: 'blob' });
+          const ts = new Date().toISOString().slice(0, 10);
+          const filename = `Auditoria_Confiance_${ts}_${ex.lista.length}_analises.zip`;
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url; link.download = filename;
+          document.body.appendChild(link); link.click();
+          setTimeout(() => { document.body.removeChild(link); URL.revokeObjectURL(url); }, 500);
+          toast.success(`Pacote de auditoria gerado: ${ex.lista.length} análise(s)${ex.falhas ? ` (${ex.falhas} sem pacote — ver _FALTANTE.txt)` : ''}.`);
+          onClose();
+        } catch (e) {
+          toast.error('Erro ao gerar pacote de auditoria: ' + (e?.message || e));
+        } finally {
+          execRef.current = null; setExecIdx(-1); setExecAtual(null); setGerando(false);
+        }
+      };
+      const avancarAuditoria = (falhou, motivo) => {
+        const ex = execRef.current; if (!ex) return;
+        if (falhou) { ex.falhas++; ex.zip.file(`${pastaDo(ex.lista[ex.idx])}/_FALTANTE.txt`, 'Não foi possível gerar o pacote: ' + (motivo || 'erro')); }
+        ex.idx++;
+        setProgress({ feito: ex.idx, total: ex.lista.length, msg: `Empacotando ${ex.idx}/${ex.lista.length}` });
+        setExecAtual(null);
+        if (ex.idx >= ex.lista.length) finalizarAuditoria(); else setExecIdx(ex.idx);
+      };
+      // Prepara o item atual: ZIP antigo do Storage (se ainda existir) ou parecer completo
+      // para o ParecerView oculto gerar o pacote.
+      useEffect(() => {
+        const ex = execRef.current;
+        if (!ex || execIdx < 0 || execIdx >= ex.lista.length) return;
+        const a = ex.lista[execIdx];
+        let vivo = true;
+        setProgress({ feito: execIdx, total: ex.lista.length, msg: `Gerando pacote da OP ${a.numero_op}…` });
+        (async () => {
+          if (a.pacote_zip_path) {
+            try {
+              const { data, error } = await supabase.storage.from('pacotes-analise').download(a.pacote_zip_path);
+              if (!error && data) { ex.zip.file(`${pastaDo(a)}/${a.pacote_zip_filename || 'pacote.zip'}`, await data.arrayBuffer()); if (vivo) avancarAuditoria(false); return; }
+            } catch (e) { /* cai na geração */ }
+          }
+          try {
+            const pc = a.parecer_completo?._parcial || !a.parecer_completo ? await carregarParecerCompleto(a.id) : a.parecer_completo;
+            if (!pc) throw new Error('parecer não encontrado');
+            if (vivo) setExecAtual({ id: a.id, pc, a });
+          } catch (e) { if (vivo) avancarAuditoria(true, e?.message || e); }
+        })();
+        return () => { vivo = false; };
+      }, [execIdx]);
 
       const toggle = (id) => setSelecionadas((p) => {
         const n = new Set(p);
@@ -16092,69 +16137,49 @@ ${parecer.parecer_tecnico ? `
 
       const handleGerar = async () => {
         if (selecionadas.size === 0) { toast.error('Selecione pelo menos 1 análise.'); return; }
+        if (!CONVERSAO_PDF_LOCAL) { toast.error('Serviço de conversão não configurado — não é possível gerar os pacotes.'); return; }
+        const listaSel = todasComPacote.filter((a) => selecionadas.has(a.id));
+        const linhas = [
+          'CONFIANCE MEDICAL — Pacote para Auditoria',
+          `Gerado em: ${new Date().toLocaleString('pt-BR')}`,
+          `Total de análises: ${listaSel.length}`,
+          '',
+          'Lista de análises incluídas:',
+          '',
+          ...listaSel.map((a) => `• ${formatDate(a.created_at)} | OP ${a.numero_op || '—'} | Série ${a.numero_serie || '—'} | ${a.modelo || '—'} | Status: ${(a.status || '').toUpperCase()} | Origem: ${a.origem_analise === 'manual' ? 'Manual' : 'Agente'}`),
+        ];
+        execRef.current = { lista: listaSel, idx: 0, zip: new JSZip(), linhas, falhas: 0 };
         setGerando(true);
-        setProgress({ feito: 0, total: selecionadas.size, msg: 'Inicializando…' });
-        try {
-          const listaSel = todasComPacote.filter((a) => selecionadas.has(a.id));
-          const superZip = new JSZip();
-          // Sumário
-          const sumarioLinhas = [
-            'CONFIANCE MEDICAL — Pacote para Auditoria',
-            `Gerado em: ${new Date().toLocaleString('pt-BR')}`,
-            `Total de análises: ${listaSel.length}`,
-            '',
-            'Lista de análises incluídas:',
-            '',
-          ];
-          let feito = 0;
-          for (const a of listaSel) {
-            setProgress({ feito, total: listaSel.length, msg: `Baixando pacote da OP ${a.numero_op}…` });
-            const pasta = `OP_${a.numero_op || 'semOP'}_${(a.numero_serie || 'semSerie').replace(/[^\w\d-]+/g, '_')}`;
-            sumarioLinhas.push(
-              `• ${formatDate(a.created_at)} | OP ${a.numero_op || '—'} | Série ${a.numero_serie || '—'} | ` +
-              `${a.modelo || '—'} | Status: ${(a.status || '').toUpperCase()} | ` +
-              `Origem: ${a.origem_analise === 'manual' ? 'Manual' : 'Agente'}`
-            );
-            // Baixa o ZIP individual
-            try {
-              const { data, error } = await supabase.storage.from('pacotes-analise').download(a.pacote_zip_path);
-              if (!error && data) {
-                const arrBuf = await data.arrayBuffer();
-                superZip.file(`${pasta}/${a.pacote_zip_filename || 'pacote.zip'}`, arrBuf);
-              } else {
-                superZip.file(`${pasta}/_FALTANTE.txt`, 'Pacote indisponível no Storage: ' + (error?.message || 'sem dados'));
-              }
-            } catch (e) {
-              superZip.file(`${pasta}/_FALTANTE.txt`, 'Erro ao baixar pacote: ' + (e?.message || e));
-            }
-            feito++;
-            setProgress({ feito, total: listaSel.length, msg: `Empacotando ${feito}/${listaSel.length}` });
-          }
-          // Sumário texto
-          superZip.file('SUMARIO_AUDITORIA.txt', sumarioLinhas.join('\n'));
-
-          setProgress({ feito: listaSel.length, total: listaSel.length, msg: 'Gerando ZIP final…' });
-          const blob = await superZip.generateAsync({ type: 'blob' });
-          const ts = new Date().toISOString().slice(0, 10);
-          const filename = `Auditoria_Confiance_${ts}_${listaSel.length}_analises.zip`;
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url; a.download = filename;
-          document.body.appendChild(a); a.click();
-          setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
-          toast.success(`Pacote de auditoria gerado: ${listaSel.length} análise(s).`);
-          onClose();
-        } catch (e) {
-          toast.error('Erro ao gerar pacote de auditoria: ' + (e?.message || e));
-        }
-        setGerando(false);
+        setProgress({ feito: 0, total: listaSel.length, msg: 'Inicializando…' });
+        setExecIdx(0);
       };
 
       if (!open) return null;
       return (
-        <Modal open={open} onClose={onClose} title="Exportar para Auditoria"
-          description={`Selecione até ${MAX_BATCH} análises com pacote ZIP salvo no banco. O resultado é um ZIP único com sumário e os pacotes de cada análise organizados por OP.`}
+        <Modal open={open} onClose={() => { if (!gerando) onClose(); }} title="Exportar para Auditoria"
+          description={`Selecione até ${MAX_BATCH} análises com pacote já baixado. O pacote de cada uma é gerado na hora a partir dos documentos guardados (pode levar alguns segundos por lote). O resultado é um ZIP único com sumário e os pacotes organizados por OP.`}
           size="lg">
+          {/* E3: gera o pacote de cada lote com o mesmo ParecerView do "Baixar pacote" (oculto) */}
+          {gerando && execAtual && execRef.current && (
+            <div style={{ position: 'fixed', width: 1, height: 1, overflow: 'hidden', left: -9999, top: -9999 }} aria-hidden="true">
+              <ParecerView
+                key={`aud-${execAtual.id}`}
+                parecer={execAtual.pc}
+                analiseId={execAtual.id}
+                dataAnalise={execAtual.a.created_at}
+                onBack={() => {}}
+                autoBaixar
+                coletarPacote={(blob, nome) => { const ex = execRef.current; if (ex) ex.zip.file(`${pastaDo(execAtual.a)}/${nome}`, blob); }}
+                onAutoBaixarDone={() => {
+                  // Se a geração falhou por dentro (sem lançar erro), o ZIP do lote não chegou.
+                  const ex = execRef.current;
+                  const chegou = ex && Object.keys(ex.zip.files).some((k) => k.startsWith(pastaDo(execAtual.a) + '/'));
+                  avancarAuditoria(!chegou, chegou ? '' : 'a geração do pacote falhou (ver aviso na tela)');
+                }}
+                onAutoBaixarErro={(e) => avancarAuditoria(true, e?.message || e)}
+              />
+            </div>
+          )}
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-sm">
               <strong>{selecionadas.size}</strong> selecionada(s) de até <strong>{MAX_BATCH}</strong> · <strong>{todasComPacote.length}</strong> com pacote disponível
@@ -16493,7 +16518,7 @@ ${parecer.parecer_tecnico ? `
           return 0;
         });
         if (filtroPendentes) {
-          unicas = unicas.filter((a) => a.origem_analise !== 'manual' && !a.pacote_zip_path);
+          unicas = unicas.filter((a) => a.origem_analise !== 'manual' && !pacoteJaBaixado(a));
         }
         if (filtroEquipamento && filtroEquipamento !== 'todos') {
           const alvo = filtroEquipamento.toLowerCase();
@@ -16557,7 +16582,7 @@ ${parecer.parecer_tecnico ? `
       // Contador de pacotes pendentes (apenas análises do agente, com período aplicado)
       const totalPendentes = useMemo(() => {
         // MESMO critério da lista (lote vigente, no mês da 1ª análise).
-        return lotesVigentes.filter(dentroPeriodoLote).filter((a) => a.origem_analise !== 'manual' && !a.pacote_zip_path).length;
+        return lotesVigentes.filter(dentroPeriodoLote).filter((a) => a.origem_analise !== 'manual' && !pacoteJaBaixado(a)).length;
       }, [lotesVigentes, filtroPeriodo, filtroAno, filtroMes]);
 
       // Lotes CONFORMES (ou conforme corrigido) sem pacote — candidatos ao download em lote.
@@ -16571,7 +16596,7 @@ ${parecer.parecer_tecnico ? `
           if (!atual || new Date(a.created_at) > new Date(atual.created_at)) porLote.set(chave, a);
         }
         return [...porLote.values()].filter((a) =>
-          a.origem_analise !== 'manual' && !a.pacote_zip_path && a.parecer_completo &&
+          a.origem_analise !== 'manual' && !pacoteJaBaixado(a) && a.parecer_completo &&
           (a.status === 'conforme' || a.status === 'conforme_corrigido')
         );
       }, [analises]);
@@ -16680,7 +16705,7 @@ ${parecer.parecer_tecnico ? `
               status: (a.status || '').replace('_', ' ').toUpperCase(),
               origem: a.origem_analise === 'manual' ? 'Manual' : 'Agente',
               correcoes: cInfo.iteracoes > 1 ? `${cInfo.iteracoes - 1}x` : '',
-              pacote: a.pacote_zip_path ? 'Salvo' : (a.origem_analise === 'manual' ? '—' : 'Pendente'),
+              pacote: pacoteJaBaixado(a) ? 'Baixado' : (a.origem_analise === 'manual' ? '—' : 'Pendente'),
               ...colunasNf(a.numero_serie),
               parecer: (a.parecer_completo?.parecer_resumo || '').slice(0, 800),
             });
@@ -17239,11 +17264,11 @@ ${parecer.parecer_tecnico ? `
                                   title="Análise importada manualmente — feita antes da plataforma"
                                 >M</span>
                               )}
-                              {a.origem_analise !== 'manual' && !a.pacote_zip_path && (
+                              {a.origem_analise !== 'manual' && !pacoteJaBaixado(a) && (
                                 <span
                                   className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold cursor-help"
                                   style={{ backgroundColor: 'hsl(35 92% 90%)', color: 'hsl(28 80% 35%)' }}
-                                  title="Pacote ZIP ainda não foi baixado nem salvo no banco. Abra esta análise e clique em 'Baixar pacote' para gerar o cache."
+                                  title="Pacote ainda não foi baixado (salvo na pasta da rede). Abra esta análise e clique em 'Baixar pacote', ou use 'Baixar pendentes na pasta'."
                                 >
                                   <Icon name="download" className="h-2.5 w-2.5" />pendente
                                 </span>
@@ -17278,6 +17303,12 @@ ${parecer.parecer_tecnico ? `
                               </Button>
                               {a.pacote_zip_path && (
                                 <Button variant="ghost" size="icon" onClick={() => handleDownloadPacote(a)} title={`Baixar pacote ZIP (${a.pacote_zip_filename || 'arquivo.zip'})`}>
+                                  <Icon name="download" className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              {/* E3: sem ZIP guardado — o pacote é gerado de novo pelo parecer. */}
+                              {!a.pacote_zip_path && pacoteJaBaixado(a) && (
+                                <Button variant="ghost" size="icon" onClick={() => { if (a.parecer_completo) { setViewing(a); toast.success('Para obter o pacote de novo, clique em "Baixar pacote" no parecer — ele é gerado na hora a partir dos documentos guardados.', { duration: 9000 }); } }} title={`Pacote baixado em ${a.pacote_zip_uploaded_at ? new Date(a.pacote_zip_uploaded_at).toLocaleDateString('pt-BR') : '—'} — abrir o parecer para gerar de novo`}>
                                   <Icon name="download" className="h-3.5 w-3.5" />
                                 </Button>
                               )}

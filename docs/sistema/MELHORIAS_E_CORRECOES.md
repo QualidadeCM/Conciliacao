@@ -433,7 +433,7 @@ Impacto alto · Esforço M · **Agora**
 - **Proposta:** reaproveitar o arquivo da análise anterior para os documentos que não mudaram.
 
 **E3 · Pacote ZIP guardado além dos originais**
-Impacto alto · **Decidir**
+Impacto alto · **Feito em 17/12/2026** (ZIP não é mais guardado; marca de "pacote baixado" separada; Histórico e auditoria geram o pacote na hora; Storage liberado de 1.782 MB para ~610 MB)
 - **Hoje:** são 507 MB de ZIP que podem ser gerados de novo. A exportação para auditoria só funciona com ZIP guardado.
 - **Proposta:** não guardar mais o ZIP; gerar sob demanda, inclusive na auditoria. Não migrar os ZIPs. O pacote oficial continua indo para a pasta de rede.
 

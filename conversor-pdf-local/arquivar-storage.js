@@ -14,6 +14,9 @@
 // Passo 3 — liberar de verdade:
 //     node arquivar-storage.js --liberar --executar --pasta "D:\ArquivoPlataforma\pacotes-analise"
 //
+// Refazer a marca de "pacote já baixado" a partir das cópias (após um --liberar antigo):
+//     node arquivar-storage.js --restaurar-marcas --pasta "..."   (simula; --executar grava)
+//
 // O que a liberação remove do Supabase (sempre já copiado para o servidor):
 //   • arquivos de análises que não existem mais (órfãos);
 //   • documentos originais e ZIPs de análises SUBSTITUÍDAS por reanálise;
@@ -31,7 +34,7 @@ const args = process.argv.slice(2);
 const tem = (f) => args.includes(f);
 const valor = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : null; };
 
-const MODO = tem('--arquivar') ? 'arquivar' : tem('--liberar') ? 'liberar' : null;
+const MODO = tem('--arquivar') ? 'arquivar' : tem('--liberar') ? 'liberar' : tem('--restaurar-marcas') ? 'restaurar' : null;
 const EXECUTAR = tem('--executar');
 const PASTA = valor('--pasta') || process.env.ARQUIVO_STORAGE_PASTA || '';
 
@@ -80,7 +83,34 @@ async function emLotes(lista, n, fn) {
   await Promise.all(trabalhadores);
 }
 
+// ---- restaurar marcas (E3, 17/12/2026) ----
+// Até 17/12/2026 o --liberar apagava também a marca de "pacote já baixado" das análises
+// cujo ZIP saiu do Supabase — elas voltavam a aparecer como "pendente". Aqui a marca é
+// refeita a partir das cópias locais: análise com ZIP na pasta de arquivo = pacote baixado.
+async function restaurarMarcas() {
+  const analises = await buscarTodas('analises', 'id, numero_op, pacote_zip_path, pacote_zip_uploaded_at');
+  const alvo = [];
+  for (const a of analises) {
+    if (a.pacote_zip_path || a.pacote_zip_uploaded_at) continue;
+    const dir = path.join(PASTA, a.id);
+    let zips = [];
+    try { zips = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.zip')).map((n) => ({ n, st: fs.statSync(path.join(dir, n)) })).filter((z) => z.st.isFile()); } catch (e) { continue; }
+    if (!zips.length) continue;
+    zips.sort((x, y) => y.st.mtimeMs - x.st.mtimeMs);
+    alvo.push({ id: a.id, op: a.numero_op, nome: zips[0].n, tam: zips[0].st.size, data: zips[0].st.mtime.toISOString() });
+  }
+  console.log(`${alvo.length} análise(s) sem a marca de "pacote baixado" e com o ZIP na pasta de arquivo.`);
+  if (!EXECUTAR) { console.log('SIMULAÇÃO — nada foi gravado. Para gravar: acrescente --executar.'); return; }
+  let ok = 0;
+  for (const x of alvo) {
+    const { error } = await admin.from('analises').update({ pacote_zip_filename: x.nome, pacote_zip_size: x.tam, pacote_zip_uploaded_at: x.data }).eq('id', x.id).is('pacote_zip_uploaded_at', null);
+    if (error) console.error('FALHOU', x.op, x.id, error.message); else ok++;
+  }
+  console.log(`Concluído. Marca refeita em ${ok} análise(s).`);
+}
+
 (async () => {
+  if (MODO === 'restaurar') { await restaurarMarcas(); return; }
   console.log('Listando arquivos do bucket (pode levar alguns minutos)...');
   const arquivos = []; await listarPasta('', arquivos);
   console.log(`${arquivos.length} arquivos, ${mb(arquivos.reduce((s, a) => s + a.tamanho, 0))}.`);
@@ -143,7 +173,8 @@ async function emLotes(lista, n, fn) {
   const zipsApagados = new Set(caminhos.filter((c) => c.toLowerCase().endsWith('.zip') && !c.includes('/originais/')));
   const ids = analises.filter((a) => a.pacote_zip_path && zipsApagados.has(a.pacote_zip_path)).map((a) => a.id);
   for (let i = 0; i < ids.length; i += 100) {
-    const { error } = await admin.from('analises').update({ pacote_zip_path: null, pacote_zip_filename: null, pacote_zip_size: null, pacote_zip_uploaded_at: null }).in('id', ids.slice(i, i + 100));
+    // Só o caminho sai: nome/tamanho/data ficam como MARCA de "pacote já baixado" (E3, 17/12/2026).
+    const { error } = await admin.from('analises').update({ pacote_zip_path: null }).in('id', ids.slice(i, i + 100));
     if (error) throw error;
   }
   console.log(`Concluído. ${ids.length} análise(s) com pacote ZIP a regenerar sob demanda.`);
