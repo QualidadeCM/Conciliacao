@@ -41,7 +41,7 @@ Além disso, o sistema:
 
 ### 1.2 Usuários
 
-Equipe da GQ, gestores do PCP e do Almoxarifado, Responsável Técnico e Responsável pela Produção. Hoje há 5 cargos e 19 permissões próprias (ver 2.10). Na migração, isso passa para os 3 níveis do SCM (ver 10.3).
+Equipe da GQ, gestores do PCP e do Almoxarifado, Responsável Técnico e Responsável pela Produção. Hoje há 5 cargos e 19 permissões próprias (ver 2.10). Na migração, o acesso passa a ser por nível no SCM, e os cargos e permissões da plataforma continuam para os níveis 1 e 2 (ver 10.3).
 
 ### 1.3 Documentos de um lote
 
@@ -397,7 +397,7 @@ Quem não tem permissão para uma ação pede autorização a quem tem.
 | Reincidência | Piso, incidência mínima e fator de salto |
 | NFs de venda | Pastas (com `{ANO}`), frequência (diária ou mensal), dia, hora e ano mínimo |
 | Operadores e inspetores | Nome, matrícula, apelidos, estágios de operação e de inspeção e ID do Slack. Desligamento = inativação, nunca exclusão |
-| Usuários e permissões | Cargo, permissões individuais, convite e desativação. *Deixa de existir (SCM)* |
+| Usuários e permissões | Cargo, permissões individuais, convite e desativação. *Na migração: login e convite saem (SCM); cargo e permissões individuais ficam, cadastrados pelo nível 3 (ver 10.3)* |
 
 **Cargos atuais:** Estagiário GQ, Assistente GQ, Analista GQ, Responsável pela Qualidade/RT e Responsável pela Produção. O e-mail `qualidade@confiancemedical.com.br` é administrador implícito.
 
@@ -696,7 +696,7 @@ Histórico: o Supabase bloqueou o Storage em 18/11/2026 (cota do plano gratuito)
 | Proibido nuvem | Não atende: Supabase, CloudConvert, CDNs, Google Fonts | Eliminar todos |
 | Arquivos no servidor local | Parcial: o pacote vai para a rede; os originais estão no Supabase (o ZIP não é mais guardado desde 17/12/2026) | Ver 9.5 |
 | Autenticação pelo SCM | Não atende: login próprio | Ver 10 |
-| 3 níveis de permissão | Não atende: 5 cargos e 19 permissões | Ver 10.3 |
+| 3 níveis de permissão | Parcial: acesso por nível no SCM (3 = administrador); níveis 1 e 2 mantêm cargo e permissões da plataforma | Ver 10.3 |
 | localStorage só para a sessão do SCM | Não atende: tema, menu, pasta de destino | Tema pode ir para preferência no backend ou ser aceito como exceção (decidir); pasta de destino só no backend |
 | Tratar 401 (→ SCM), 403, 404, 500 | Não atende | `authFetch` com tratamento padrão |
 | Documentação ao finalizar | Parcial | Este documento + documentação do P&D na entrega |
@@ -818,18 +818,33 @@ Todas as rotas exigem o token do SCM. A permissão é aplicada **no backend**, p
 - Rotas protegidas.
 - Nome e e-mail do usuário vêm de `auth_user`.
 
-### 10.3 Proposta de mapa das permissões atuais para os 3 níveis (validar com a GQ)
+### 10.3 Modelo de permissões (decidido pela GQ em 18/12/2026)
 
-| Nível | Pode |
-|---|---|
-| **1 — Usuário** | Ver Dashboard (sem "NCs por operador"), Histórico e NFs. Executar análise, refazer com documento corrigido, remover etiqueta. Baixar pacote e FORM. Enviar alerta ao Slack. Registrar correção manual |
-| **2 — Administrador** | Tudo do nível 1, mais: justificar ressalva, importar análises manuais, ver "NCs por operador", criar e editar produtos, Fichas, operadores e tempos de estágio, editar configurações, varrer NFs, ver auditoria |
-| **3 — Gestor** | Tudo do nível 2, mais: excluir análise e Ficha (exclusão lógica), marcar Ficha como "apta para análise", reverter revisão, trocar o template do FORM, configurar relatórios automáticos e metas |
+Este modelo **substitui** a proposta anterior de mapear as 19 permissões para os 3 níveis.
 
-**Decisões da GQ:**
-- Justificar ressalva é prerrogativa do RT: nível 2 ou 3?
-- O Responsável pela Produção precisa ver "NCs por operador" (hoje tem a permissão): nível 2 só leitura, ou exceção?
-- Com o nível 3 cobrindo as ações sensíveis, o fluxo de Solicitações deixa de ser necessário.
+- **Login:** só pelo SCM.
+- **Acesso:** dado por nível em *Sistemas Externos* do SCM.
+- **Níveis 1 e 2:** a pessoa entra com o **cargo e as permissões da plataforma**, como hoje. Os 5 cargos e as 19 permissões (seção 2.10) continuam existindo.
+- **Nível 3:** **administrador**, com todas as permissões e acesso às telas de gestão. Os pontos que o texto das seções anteriores chama de "nível 3 (Gestor)", como trocar o template do FORM, são do administrador.
+- **Quem cadastra cargo e permissões dos níveis 1 e 2:** o administrador (nível 3), numa tela da própria plataforma ("Usuários e permissões", simplificada).
+- **Banco novo:** uma tabela de perfil da plataforma ligada ao ID do usuário do SCM (`id_usuario_scm`, cargo, permissões individuais, ativo). Sem senha, sem convite e sem e-mail próprio. Nome e e-mail vêm do SCM.
+- **Backend:** a permissão é conferida no backend a cada requisição, pelo nível do token do SCM e pelo perfil da plataforma.
+- **Pessoa com acesso no SCM e sem perfil na plataforma:** entra sem permissões (só uma tela de aviso) até o administrador cadastrar o cargo.
+- **Solicitações de aprovação:** deixam de existir. Ações sensíveis ficam para o nível 3.
+- **Pendente:** carga inicial do perfil dos usuários atuais (cargo e permissões de hoje, tabela `perfis` do backup), ligando cada um ao usuário do SCM pelo e-mail.
+
+### 10.4 Funções que ficam fora da migração (decidido em 18/12/2026)
+
+- Login, convites, cadastro de usuário e senha próprios (substituídos pelo SCM).
+- Solicitações de aprovação.
+- Importação de análises antigas (a carga histórica terminou). Fica só a "Nova análise manual".
+- Aba Gráficos do Dashboard (repete a Visão executiva e o Onde atacar; "correções por documento" vai para Correções e tempo de estágio para Onde atacar).
+- Função antiga de reanálise sem uso e textos técnicos antigos (CloudConvert, "rode a migration…").
+- Todas as outras funções seguem como estão.
+
+### 10.5 Melhorias que entram na migração
+
+Só as que mudam o banco ou a gravação: gravação em transação única e tratamento de erro de gravação (grupo B), apontamentos em um só lugar e não migrar tabelas e colunas sem uso (E1/E7), Produto e Ficha ligados por chaves reais (D14) e template do FORM versionado, com troca só pelo nível 3 e log (D16). As demais melhorias do `MELHORIAS_E_CORRECOES.md` ficam para depois da virada.
 
 ---
 
