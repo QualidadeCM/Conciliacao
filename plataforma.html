@@ -9490,6 +9490,128 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
 
       const atualizar = (id, patch) => setItens((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
+      // Cadastro de produto/Ficha sem sair da fila: o editor abre por cima e, ao salvar,
+      // os lotes "Ficha/produto" são conferidos de novo (vistos/produtos ficam em refs).
+      const podeCadastrar = !!(isAdmin || can('cadastro_fichas') || can('cadastro_editar'));
+      const podeCadastrarProduto = !!(isAdmin || can('cadastro_produtos') || can('cadastro_editar'));
+      const vistosRef = useRef(new Map());
+      const produtosRef = useRef([]);
+      const itensRef = useRef([]);
+      itensRef.current = itens;
+      const [produtoModal, setProdutoModal] = useState(null);   // { itemId, inicial }
+      const [fichaOverlay, setFichaOverlay] = useState(null);   // { itemId, ficha, produto, docs }
+      const [abrindoFichaId, setAbrindoFichaId] = useState(null);
+      const [reconferindo, setReconferindo] = useState(false);
+
+      // Confere produto → Ficha → apta → duplicidade → já analisada de um lote já lido.
+      const avaliarProdutoDoItem = async (item, produtos, vistos) => {
+        const slots = item.slots;
+        const opP = slots.op?.status === 'done' ? parseOP(slots.op.text || '') : null;
+        const corpus = [
+          slots.op?.text || '', slots.rc?.text || '', slots.form_gq_0047?.text || '', slots.etiqueta_externa?.text || '',
+          ...(slots.etiqueta_acessorio || []).filter((it) => it.status === 'done').map((it) => it.text),
+        ].join('\n\n');
+        const ident = detectarProdutoNoTexto(corpus, produtos, opP?.derivacao, opP);
+        const produto = ident?.produto || null;
+        item.produtoRef = produto;
+        item.status = 'pronta';
+        item.aviso = item.avisoBase || '';
+        if (!produto) { item.status = 'sem_ficha'; item.aviso = 'Produto não identificado/cadastrado no catálogo.'; }
+        else if (!produto.ficha_id) { item.status = 'sem_ficha'; item.aviso = `Sem Ficha Mestre (${produto.modelo || ''}).`; }
+        else if (!produto.fichaApta) { item.status = 'sem_ficha'; item.aviso = `Ficha Mestre não apta (${produto.modelo || ''}).`; }
+        else if (item.op && item.serie) {
+          const chave = `${item.op}|${item.serie}`;
+          if (vistos.has(chave) && vistos.get(chave) !== item.nome) {
+            item.status = 'repetida'; item.aviso = `Mesma OP/série da pasta "${vistos.get(chave)}".`;
+          } else {
+            vistos.set(chave, item.nome);
+            // Lote já analisado (inclusive por esta fila, antes de fechar a aba): fica
+            // como "Já analisada" e o parecer vigente pode ser aberto daqui (N4 — retomar).
+            const vig = await buscarAnaliseVigente(item.op, item.serie);
+            if (vig) {
+              item.status = 'ja_analisada';
+              item.resultado = String(vig.status || '');
+              item.analiseId = vig.id;
+              item.dataAnalise = vig.created_at || null;
+              item.aviso = `Já consta no Histórico (${(vig.status || '').replace(/_/g, ' ').toUpperCase()}${vig.created_at ? ', ' + new Date(vig.created_at).toLocaleDateString('pt-BR') : ''}).`;
+            }
+          }
+        }
+        item.selecionada = item.status === 'pronta';
+      };
+
+      // Recarrega o catálogo e reconfere todos os lotes que estavam com pendência de Ficha/produto.
+      const reconferirSemFicha = async () => {
+        setReconferindo(true);
+        try {
+          const produtos = await loadProdutosComFichas();
+          produtosRef.current = produtos;
+          const atual = itensRef.current.filter((i) => i.status === 'sem_ficha');
+          const novos = [];
+          for (const it of atual) {
+            const copia = { ...it };
+            await avaliarProdutoDoItem(copia, produtos, vistosRef.current);
+            novos.push(copia);
+          }
+          setItens((prev) => prev.map((i) => novos.find((n) => n.id === i.id) || i));
+          const liberados = novos.filter((n) => n.status !== 'sem_ficha').length;
+          toast.success(liberados
+            ? `${liberados} lote(s) saíram da pendência de Ficha/produto.`
+            : 'Cadastro salvo, mas os lotes ainda têm pendência (confira se a Ficha foi marcada como apta).');
+        } catch (e) {
+          toast.error('Não consegui reconferir os lotes: ' + (e?.message || e));
+        } finally {
+          setReconferindo(false);
+        }
+      };
+
+      // Abre o editor da Ficha do produto do lote (cria a Ficha se o produto ainda não tem).
+      const abrirFichaDoItem = async (item, produtoNovo = null) => {
+        const prod = produtoNovo || item.produtoRef;
+        if (!prod || abrindoFichaId) return;
+        setAbrindoFichaId(item.id);
+        try {
+          let ficha = null;
+          if (prod.ficha_id) {
+            const { data, error } = await supabase.from('fichas_mestres')
+              .select('*, produto:produtos(id, equipamento, modelo, codigo_referencia, codigo_sapiens, registro_anvisa), acessorios:acessorios_aplicaveis(ordem, descricao, codigo_sapiens, obrigatorio, is_fabricante_confiance, esteril, pode_sair_apenas_na_nf, grupo_alternativo)')
+              .eq('id', prod.ficha_id).limit(1);
+            if (error) throw error;
+            ficha = (data && data[0]) || null;
+          }
+          let produtoRow = ficha?.produto || null;
+          if (!produtoRow) {
+            const { data } = await supabase.from('produtos')
+              .select('id, equipamento, modelo, codigo_referencia, codigo_sapiens, registro_anvisa')
+              .eq('id', prod.id).limit(1);
+            produtoRow = (data && data[0]) || {
+              id: prod.id, equipamento: prod.familia, modelo: prod.modelo,
+              codigo_referencia: prod.serialPrefix, codigo_sapiens: prod.codigoSapiens,
+              registro_anvisa: prod.registroAnvisa,
+            };
+          }
+          const s = item.slots || {};
+          const docs = {
+            op:  s.op?.status === 'done' ? s.op.file : null,
+            rc:  s.rc?.status === 'done' ? s.rc.file : null,
+            et:  s.etiqueta_externa?.status === 'done' ? s.etiqueta_externa.file : null,
+            acs: (s.etiqueta_acessorio || []).filter((it) => it.status === 'done' && it.file).map((it) => it.file),
+          };
+          setFichaOverlay({ itemId: item.id, ficha, produto: produtoRow, docs });
+        } catch (e) {
+          toast.error('Não consegui abrir a Ficha: ' + (e?.message || e));
+        } finally {
+          setAbrindoFichaId(null);
+        }
+      };
+
+      // Sugestão para o cadastro de produto novo, a partir da OP do lote.
+      const sugestaoProdutoDoItem = (item) => {
+        const opP = item.slots?.op?.status === 'done' ? parseOP(item.slots.op.text || '') : null;
+        const pref = (String(item.serie || '').match(/^([A-Z][A-Z0-9]*?)-?\d{5,6}-?\d+$/) || [])[1] || '';
+        return { equipamento: '', modelo: opP?.modelo || '', codigo_referencia: pref || '', registro_anvisa: '', codigo_sapiens: '' };
+      };
+
       const lerPastas = async (fileList) => {
         const todos = Array.from(fileList || []).filter((f) => /\.(pdf|docx|xlsx|csv)$/i.test(f.name));
         // Agrupa pela subpasta de 1º nível: [pasta-mãe]/[subpasta da OP]/.../arquivo
@@ -9510,8 +9632,10 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
         setLeitura({ feitas: 0, total: grupos.size, atual: '' });
         const lista = [];
         const vistos = new Map(); // "op|serie" → nome da 1ª pasta (duplicidade dentro da própria fila)
+        vistosRef.current = vistos;
         let produtos = [];
         try { produtos = await loadProdutosComFichas(); } catch (e) { console.warn('Falha ao carregar produtos:', e?.message || e); }
+        produtosRef.current = produtos;
         let seq = 0;
         const nomesObrig = { op: 'OP', rc: 'RC', etiqueta_externa: 'Etiqueta externa' };
         for (const [nome, arqs] of Array.from(grupos.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR', { numeric: true }))) {
@@ -9524,37 +9648,12 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
             item.op = (opP?.op || '').trim();
             item.serie = (opP?.serie || '').trim();
             item.faltam = Object.keys(nomesObrig).filter((k) => slots[k]?.status !== 'done').map((k) => nomesObrig[k]);
-            if (ignorados.length) item.aviso = `${ignorados.length} arquivo(s) não reconhecido(s)/ignorado(s)`;
+            item.avisoBase = ignorados.length ? `${ignorados.length} arquivo(s) não reconhecido(s)/ignorado(s)` : '';
+            item.aviso = item.avisoBase;
             if (item.faltam.length) {
               item.status = 'faltando';
             } else {
-              const corpus = [
-                slots.op?.text || '', slots.rc?.text || '', slots.form_gq_0047?.text || '', slots.etiqueta_externa?.text || '',
-                ...(slots.etiqueta_acessorio || []).filter((it) => it.status === 'done').map((it) => it.text),
-              ].join('\n\n');
-              const ident = detectarProdutoNoTexto(corpus, produtos, opP?.derivacao, opP);
-              const produto = ident?.produto || null;
-              if (!produto) { item.status = 'sem_ficha'; item.aviso = 'Produto não identificado/cadastrado no catálogo.'; }
-              else if (!produto.ficha_id) { item.status = 'sem_ficha'; item.aviso = `Sem Ficha Mestre (${produto.modelo || ''}).`; }
-              else if (!produto.fichaApta) { item.status = 'sem_ficha'; item.aviso = `Ficha Mestre não apta (${produto.modelo || ''}).`; }
-              else if (item.op && item.serie) {
-                const chave = `${item.op}|${item.serie}`;
-                if (vistos.has(chave)) {
-                  item.status = 'repetida'; item.aviso = `Mesma OP/série da pasta "${vistos.get(chave)}".`;
-                } else {
-                  vistos.set(chave, nome);
-                  // Lote já analisado (inclusive por esta fila, antes de fechar a aba): fica
-                  // como "Já analisada" e o parecer vigente pode ser aberto daqui (N4 — retomar).
-                  const vig = await buscarAnaliseVigente(item.op, item.serie);
-                  if (vig) {
-                    item.status = 'ja_analisada';
-                    item.resultado = String(vig.status || '');
-                    item.analiseId = vig.id;
-                    item.dataAnalise = vig.created_at || null;
-                    item.aviso = `Já consta no Histórico (${(vig.status || '').replace(/_/g, ' ').toUpperCase()}${vig.created_at ? ', ' + new Date(vig.created_at).toLocaleDateString('pt-BR') : ''}).`;
-                  }
-                }
-              }
+              await avaliarProdutoDoItem(item, produtos, vistos);
             }
           } catch (e) {
             item.status = 'erro_leitura';
@@ -9782,6 +9881,19 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                                   {abrindoId === it.id ? (<><Icon name="loader" className="h-3.5 w-3.5 animate-spin" />Abrindo…</>) : 'Ver parecer'}
                                 </Button>
                               )}
+                              {it.status === 'sem_ficha' && (
+                                it.produtoRef
+                                  ? (podeCadastrar && (
+                                    <Button size="sm" variant="outline" disabled={executando || reconferindo || abrindoFichaId === it.id} onClick={() => abrirFichaDoItem(it)}>
+                                      {abrindoFichaId === it.id ? (<><Icon name="loader" className="h-3.5 w-3.5 animate-spin" />Abrindo…</>) : (it.produtoRef.ficha_id ? 'Abrir Ficha' : 'Cadastrar Ficha')}
+                                    </Button>
+                                  ))
+                                  : (podeCadastrarProduto && (
+                                    <Button size="sm" variant="outline" disabled={executando || reconferindo} onClick={() => setProdutoModal({ itemId: it.id, inicial: sugestaoProdutoDoItem(it) })}>
+                                      Cadastrar produto
+                                    </Button>
+                                  ))
+                              )}
                             </td>
                           </tr>
                         );
@@ -9791,6 +9903,42 @@ ${ctx.paraImpressao ? '<script>window.onload=function(){setTimeout(function(){wi
                 </div>
               </CardContent>
             </Card>
+          )}
+
+          {/* Cadastro de produto novo (lote cujo produto não está no catálogo). Ao salvar, segue para a Ficha. */}
+          {produtoModal && (
+            <ProdutoModal
+              produto={produtoModal.inicial}
+              onClose={() => setProdutoModal(null)}
+              onSaved={async (novo) => {
+                const itemId = produtoModal.itemId;
+                setProdutoModal(null);
+                const item = itensRef.current.find((i) => i.id === itemId);
+                if (!novo?.id || !item || !podeCadastrar) { await reconferirSemFicha(); return; }
+                await abrirFichaDoItem(item, { id: novo.id, ficha_id: null, familia: novo.equipamento, modelo: novo.modelo, serialPrefix: novo.codigo_referencia, codigoSapiens: novo.codigo_sapiens, registroAnvisa: novo.registro_anvisa });
+              }}
+            />
+          )}
+
+          {/* Editor da Ficha Mestre por cima da fila: os documentos da pasta já vêm carregados no "Importar de documentos". */}
+          {fichaOverlay && (
+            <div className="fixed inset-0 z-50 overflow-y-auto bg-background p-6" data-modal-aberto="1">
+              <div className="max-w-6xl mx-auto">
+                <div className="mb-4 rounded-md border px-3 py-2 text-xs text-muted-foreground"
+                  style={{ backgroundColor: 'hsl(var(--accent) / 0.08)', borderColor: 'hsl(var(--accent) / 0.3)' }}>
+                  Você veio da fila de pastas. Use <strong>“Importar de documentos”</strong> (rodapé) para pré-preencher com os
+                  arquivos desta pasta — eles já vêm carregados. Depois marque <strong>“Ficha revisada e apta para análise”</strong>,
+                  salve e feche: os lotes com o mesmo produto são conferidos de novo automaticamente.
+                </div>
+                <FichaMestreEditor
+                  ficha={fichaOverlay.ficha}
+                  produto={fichaOverlay.produto}
+                  docsIniciais={fichaOverlay.docs}
+                  onClose={() => setFichaOverlay(null)}
+                  onSaved={() => { setFichaOverlay(null); reconferirSemFicha(); }}
+                />
+              </div>
+            </div>
           )}
         </div>
       );
@@ -18166,7 +18314,7 @@ ${parecer.parecer_tecnico ? `
           codigo_sapiens: form.codigo_sapiens || null,
         };
         const res = isNew
-          ? await supabase.from('produtos').insert(payload)
+          ? await supabase.from('produtos').insert(payload).select('id, equipamento, modelo, codigo_referencia, codigo_sapiens, registro_anvisa').single()
           : await supabase.from('produtos').update(payload).eq('id', produto.id);
         setSaving(false);
         if (res.error) {
@@ -18177,7 +18325,7 @@ ${parecer.parecer_tecnico ? `
           }
         } else {
           toast.success(isNew ? 'Produto criado.' : 'Produto atualizado.');
-          onSaved();
+          onSaved(isNew ? res.data : null);
         }
       };
 

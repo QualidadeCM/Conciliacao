@@ -76,6 +76,12 @@ anterior/próximo para percorrer a fila.
 
 - Fechou a aba no meio? Selecione a mesma pasta-mãe: o que já foi analisado
   aparece como "Já analisada" (com parecer) e o resto continua na fila.
+- **Lote com situação "Ficha/produto"** (produto não cadastrado, sem Ficha ou Ficha
+  não apta): para quem tem permissão de cadastro, a linha mostra **Cadastrar
+  produto**, **Cadastrar Ficha** ou **Abrir Ficha**. O editor abre por cima da
+  fila, com os documentos da pasta prontos em "Importar de documentos". Revise,
+  marque **Ficha revisada e apta para análise** e salve: todos os lotes do mesmo
+  produto são conferidos de novo e passam a "Pronta".
 - **Análise retroativa** (para quem pode refazer análise): marque a opção para
   registrar cada lote com a **data da conciliação** da OP, para lotes do
   passado que não foram analisados na época.
